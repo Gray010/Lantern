@@ -75,9 +75,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     fun setPower(on: Boolean) { powered = on; ble.send("p", if (on) Cmd.on() else Cmd.off()) }
 
-    fun setBright(v: Int) { bright = v; store.bright = v; ble.send("b", Cmd.bright(v)) }
+    fun changeBright(v: Int) { bright = v; store.bright = v; ble.send("b", Cmd.bright(v)) }
 
-    fun setPalette(l: List<String>) { store.syncPal = l; palette = l; palRgb = l.map(::rgbOf) }
+    fun changePalette(l: List<String>) { store.syncPal = l; palette = l; palRgb = l.map(::rgbOf) }
 
     // Put the strip back to the user's saved static colour and brightness.
     private fun sendSaved() {

@@ -275,10 +275,10 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
         FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(0.dp)) {
             pals.forEachIndexed { i, c ->
                 Dot(hexColor(c), "Sync colour ${i + 1}. Tap to edit, long-press to remove", { editing = i }, {
-                    if (pals.size > 2) { pals.removeAt(i); runner.setPalette(pals.toList()) }
+                    if (pals.size > 2) { pals.removeAt(i); runner.changePalette(pals.toList()) }
                 })
             }
-            if (pals.size < 12) AddDot("Add sync colour") { pals.add(pals.last()); runner.setPalette(pals.toList()); editing = pals.lastIndex }
+            if (pals.size < 12) AddDot("Add sync colour") { pals.add(pals.last()); runner.changePalette(pals.toList()); editing = pals.lastIndex }
         }
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             Pill("Album art", on = false, enabled = false, modifier = Modifier.weight(1f), onClick = {})
@@ -290,6 +290,6 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
         T("Audio is analysed live and never saved.", 11, Dim)
     }
     editing?.let { i ->
-        HueSatDialog("Sync colour ${i + 1}", pals[i], { pals[i] = it; runner.setPalette(pals.toList()); editing = null }, { editing = null })
+        HueSatDialog("Sync colour ${i + 1}", pals[i], { pals[i] = it; runner.changePalette(pals.toList()); editing = null }, { editing = null })
     }
 }

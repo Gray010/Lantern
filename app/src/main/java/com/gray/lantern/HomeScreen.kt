@@ -150,7 +150,7 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
 
     Glass {
         Labeled("Brightness", "${runner.bright}%") {
-            GSlider(runner.bright.toFloat(), 1f..100f, "Brightness") { runner.setBright(it.toInt()) }
+            GSlider(runner.bright.toFloat(), 1f..100f, "Brightness") { runner.changeBright(it.toInt()) }
         }
     }
 
