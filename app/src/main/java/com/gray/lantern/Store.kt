@@ -19,6 +19,11 @@ class Store(private val p: SharedPreferences) {
     var mspeed: Int get() = p.getInt("mspeed", 40); set(v) = p.edit().putInt("mspeed", v).apply()
     var psens: Int get() = p.getInt("psens", 60); set(v) = p.edit().putInt("psens", v).apply()
     var sunsetMin: Int get() = p.getInt("sunsetMin", 20); set(v) = p.edit().putInt("sunsetMin", v).apply()
+    var phoneAudio: Boolean get() = p.getBoolean("phoneAudio", true); set(v) = p.edit().putBoolean("phoneAudio", v).apply()
+    var syncSel: String get() = p.getString("syncSel", null) ?: "Pulse"; set(v) = p.edit().putString("syncSel", v).apply()
+    var syncModes: List<SyncMode> // custom modes only, one per line
+        get() = runCatching { (p.getString("syncModes", "") ?: "").lines().filter { it.isNotBlank() }.map(::decodeMode) }.getOrDefault(emptyList())
+        set(v) = p.edit().putString("syncModes", v.joinToString("\n") { it.encode() }).apply()
     var fade: List<String>
         get() = runCatching {
             val a = JSONArray(p.getString("fade", null) ?: return DEFAULT_FADE)

@@ -3,6 +3,7 @@ package com.gray.lantern
 import android.Manifest
 import android.content.pm.PackageManager
 import android.graphics.Color as AColor
+import android.media.projection.MediaProjectionManager
 import android.os.Bundle
 import android.os.SystemClock
 import androidx.activity.ComponentActivity
@@ -100,10 +101,17 @@ class MainActivity : ComponentActivity() {
         else { pending = { runner.startMode(name) }; askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 
-    private fun startMic() {
+    private val askProjection = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
+        val d = it.data
+        if (it.resultCode == RESULT_OK && d != null) runner.startSync(it.resultCode, d) else ble.note("Phone audio permission denied")
+    }
+
+    // Phone audio asks for screen-capture consent every time (the token is single use).
+    private fun startSync() {
         if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) { ble.note("Connect first"); return }
-        if (granted(Manifest.permission.RECORD_AUDIO)) runner.startMic()
-        else { pending = { runner.startMic() }; askMic.launch(Manifest.permission.RECORD_AUDIO) }
+        if (!granted(Manifest.permission.RECORD_AUDIO)) { pending = { startSync() }; askMic.launch(Manifest.permission.RECORD_AUDIO); return }
+        if (!(application as LanternApp).store.phoneAudio) runner.startSync()
+        else askProjection.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -133,7 +141,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (tab == 0) LanternTab(ble, store, runner, ::connect, ::startMode, ::startMic) else TestsTab(ble, store)
+                        if (tab == 0) LanternTab(ble, store, runner, ::connect, ::startMode, ::startSync) else TestsTab(ble, store)
                     }
                 }
             }
@@ -172,13 +180,12 @@ private fun Dim(s: String) = Text(s, color = DIM, fontSize = 13.sp)
 private fun Mono(s: String) = Text(s, color = DIM, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
 
 @Composable
-private fun LanternTab(ble: Ble, store: Store, runner: Runner, connect: () -> Unit, startMode: (String) -> Unit, startMic: () -> Unit) {
+private fun LanternTab(ble: Ble, store: Store, runner: Runner, connect: () -> Unit, startMode: (String) -> Unit, startSync: () -> Unit) {
     val init = remember { FloatArray(3).also { AColor.colorToHSV(AColor.parseColor(store.color), it) } }
     var hue by remember { mutableFloatStateOf(init[0]) }
     var sat by remember { mutableFloatStateOf(init[1]) }
     var hex by remember { mutableStateOf(store.color) }
     var bright by remember { mutableIntStateOf(store.bright) }
-    var power by remember { mutableStateOf(true) }
     val presets = remember { mutableStateListOf(*store.presets.toTypedArray()) }
 
     fun setColor(h: String) { runner.stop(); hex = h; store.color = h; ble.send("c", colorCmd(h)) }
@@ -187,11 +194,10 @@ private fun LanternTab(ble: Ble, store: Store, runner: Runner, connect: () -> Un
         Text("Lantern", fontSize = 28.sp, color = TEXT, modifier = Modifier.weight(1f))
         Button(onClick = { if (ble.connected) ble.disconnect() else connect() }) { Text(if (ble.connected) "Disconnect" else "Connect") }
         OutlinedButton(onClick = {
-            power = !power
-            ble.send("p", if (power) Cmd.on() else Cmd.off())
-        }) { Text(if (power) "On" else "Off") }
+            runner.setPower(!runner.powered)
+        }) { Text(if (runner.powered) "On" else "Off") }
     }
-    Text(ble.state + (runner.running?.let { " · ${if (it == MIC) "mic sync" else it} running" } ?: ""), color = DIM)
+    Text(ble.state + (runner.running?.let { " · ${if (it == MIC) "music sync" else it} running" } ?: ""), color = DIM)
     Box(Modifier.size(100.dp).clip(RoundedCornerShape(24.dp)).background(Color(AColor.parseColor(hex))))
 
     Section("Colour") {
@@ -284,12 +290,56 @@ private fun LanternTab(ble: Ble, store: Store, runner: Runner, connect: () -> Un
     }
 
     var psens by remember { mutableIntStateOf(store.psens) }
-    Section("Music") {
-        Button(onClick = { if (runner.running == MIC) runner.stop() else startMic() }) {
-            Text("Phone mic sync: ${if (runner.running == MIC) "on" else "off"}")
+    var phone by remember { mutableStateOf(store.phoneAudio) }
+    val custom = remember { mutableStateListOf(*store.syncModes.toTypedArray()) }
+    val sel = runner.syncMode
+    // builder fields follow the selected mode
+    var bName by remember(sel) { mutableStateOf(sel.name) }
+    var bFrom by remember(sel) { mutableStateOf(sel.from) }
+    var bReacts by remember(sel) { mutableStateOf(sel.reacts) }
+    var bMotion by remember(sel) { mutableStateOf(sel.motion) }
+    var bSpeed by remember(sel) { mutableIntStateOf(sel.speed) }
+    fun pick(m: SyncMode) { runner.syncMode = m; store.syncSel = m.name }
+    @Composable
+    fun <T> Choice(label: String, all: List<T>, cur: T, set: (T) -> Unit) {
+        Text(label, color = DIM)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            all.forEach { FilterChip(selected = it == cur, onClick = { set(it) }, label = { Text(it.toString().lowercase().replaceFirstChar(Char::uppercase)) }) }
+        }
+    }
+    Section("Phone sync") {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = !phone, onClick = { phone = false; store.phoneAudio = false }, label = { Text("Mic") })
+            FilterChip(selected = phone, onClick = { phone = true; store.phoneAudio = true }, label = { Text("Phone audio") })
+        }
+        Button(onClick = { if (runner.running == MIC) runner.stop() else startSync() }) {
+            Text("Music sync: ${if (runner.running == MIC) "on" else "off"}")
         }
         Text("Sensitivity", color = DIM)
         Slider(psens.toFloat(), { psens = it.toInt(); store.psens = psens }, valueRange = 1f..100f)
+        Text("Mode", color = DIM)
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            allSyncModes(custom.toList()).forEach { m -> FilterChip(selected = m.name == sel.name, onClick = { pick(m) }, label = { Text(m.name) }) }
+        }
+        Text("Build a mode", color = TEXT)
+        Choice("Colours from", From.entries, bFrom) { bFrom = it }
+        Choice("Reacts to", Reacts.entries, bReacts) { bReacts = it }
+        Choice("Motion", Motion.entries, bMotion) { bMotion = it }
+        Text("Speed $bSpeed", color = DIM)
+        Slider(bSpeed.toFloat(), { bSpeed = it.toInt() }, valueRange = 0f..100f)
+        OutlinedTextField(bName, { bName = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("Name") })
+        val name = bName.replace("|", " ").trim()
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = name.isNotEmpty() && PRESETS.none { it.name == name }, onClick = {
+                val m = SyncMode(name, bFrom, bReacts, bMotion, bSpeed)
+                val i = custom.indexOfFirst { it.name == name }
+                if (i >= 0) custom[i] = m else custom.add(m)
+                store.syncModes = custom.toList(); pick(m)
+            }) { Text("Save") }
+            OutlinedButton(enabled = !sel.builtin && custom.any { it.name == sel.name }, onClick = {
+                custom.removeAll { it.name == sel.name }; store.syncModes = custom.toList(); pick(PRESETS[0])
+            }) { Text("Delete") }
+        }
         Dim("Audio is analysed live and never saved.")
     }
 

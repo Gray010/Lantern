@@ -12,8 +12,9 @@ android {
         applicationId = "com.gray.lantern"
         minSdk = 33
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1"
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "3.0.$run"
     }
 
     // shortcut: key + passwords committed (private repo, personal app); move to GitHub secrets if the repo ever goes public
