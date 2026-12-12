@@ -1,12 +1,17 @@
 package com.gray.lantern
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.ImageDecoder
 import android.media.projection.MediaProjectionManager
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -32,7 +37,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 // What the screens can ask the activity to do (permissions and consent dialogs live here).
-class Ui(val connect: () -> Unit, val startMode: (String) -> Unit, val startSync: () -> Unit)
+class Ui(
+    val connect: () -> Unit, val startMode: (String) -> Unit, val startSync: () -> Unit,
+    val pickPhoto: () -> Unit, val openListenerSettings: () -> Unit, val listenerGranted: () -> Boolean, val setAutoSync: (Boolean) -> Unit,
+)
 
 class MainActivity : ComponentActivity() {
     private lateinit var ble: Ble
@@ -64,16 +72,47 @@ class MainActivity : ComponentActivity() {
 
     private val askProjection = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         val d = it.data
-        if (it.resultCode == RESULT_OK && d != null) runner.startSync(it.resultCode, d) else ble.note("Phone audio permission denied")
+        val screen = (application as LanternApp).store.source == "screen"
+        if (it.resultCode == RESULT_OK && d != null) { if (screen) runner.startScreen(it.resultCode, d) else runner.startSync(it.resultCode, d) }
+        else ble.note(if (screen) "Screen capture permission denied" else "Phone audio permission denied")
     }
 
-    // Phone audio asks for screen-capture consent every time (the token is single use).
+    // Photo Picker needs no storage permission. The photo is shrunk to 32 x 32, its colours become the sync palette, then it is dropped.
+    private val askPhoto = registerForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching {
+            val bmp = ImageDecoder.decodeBitmap(ImageDecoder.createSource(contentResolver, uri)) { dec, _, _ ->
+                dec.setTargetSize(32, 32); dec.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+            }
+            val px = IntArray(32 * 32)
+            bmp.getPixels(px, 0, 32, 0, 0, 32, 32)
+            val pal = extractPalette(px).map { "#%06X".format(it) }
+            if (pal.size >= 2) runner.changePalette(pal) else ble.note("Not enough colour in that photo")
+        }.onFailure { ble.note("Could not read that photo") }
+    }
+
+    // Phone audio and screen colour ask for screen-capture consent every time (the token is single use).
     private fun startSync() {
         if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) { ble.note("Connect first"); return }
-        if (!granted(Manifest.permission.RECORD_AUDIO)) { pending = { startSync() }; askMic.launch(Manifest.permission.RECORD_AUDIO); return }
-        if (!(application as LanternApp).store.phoneAudio) runner.startSync()
+        val source = (application as LanternApp).store.source
+        if (source != "screen" && !granted(Manifest.permission.RECORD_AUDIO)) { pending = { startSync() }; askMic.launch(Manifest.permission.RECORD_AUDIO); return }
+        if (source == "mic") runner.startSync()
         else askProjection.launch(getSystemService(MediaProjectionManager::class.java).createScreenCaptureIntent())
     }
+
+    // "Music playing — tap to start sync" notification
+    private fun handle(i: Intent?) {
+        if (i?.getBooleanExtra(START_SYNC, false) == true && runner.running == null) {
+            i.removeExtra(START_SYNC)
+            getSystemService(NotificationManager::class.java).cancel(2)
+            runner.autoStarted = true
+            startSync()
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
+    override fun onStart() { super.onStart(); (application as LanternApp).visible = true }
+    override fun onStop() { super.onStop(); (application as LanternApp).visible = false }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -82,7 +121,14 @@ class MainActivity : ComponentActivity() {
         ble = app.ble
         runner = app.runner
         val store = app.store
-        val ui = Ui(::connect, ::startMode, ::startSync)
+        val ui = Ui(
+            ::connect, ::startMode, ::startSync,
+            { askPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+            { app.art.granted() },
+            { store.autoSync = it; app.autoSync.enable(it) },
+        )
+        handle(intent)
         setContent {
             CompositionLocalProvider(LocalReduced provides reducedMotion()) {
                 MaterialTheme(
@@ -118,4 +164,6 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
         if (isFinishing && runner.running == null) ble.disconnect()
     }
+
+    companion object { const val START_SYNC = "startSync" }
 }

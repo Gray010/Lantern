@@ -131,11 +131,12 @@ private fun ModePreview(mode: SyncMode, pal: List<FloatArray>, modifier: Modifie
 @Composable
 fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
     val live = runner.live
-    val on = runner.running == MIC
+    val on = runner.running == MIC || runner.running == SCREEN
     T("Music sync", 28, head = true)
-    var phone by remember { mutableStateOf(store.phoneAudio) }
-    val srcName = if (phone) "Phone audio" else "Mic"
-    T(if (on) "● $srcName · ${runner.syncMode.name} · Active" else "Not running", 12, if (on) Color(0xFF3DFF9A) else Dim)
+    var source by remember { mutableStateOf(store.source) }
+    val sources = listOf("mic", "phone", "screen")
+    val srcName = mapOf("mic" to "Mic", "phone" to "Phone audio", "screen" to "Screen")[runner.running.let { if (it == SCREEN) SCREEN else source }] ?: "Mic"
+    T(if (on) "● $srcName · ${if (runner.running == SCREEN) "Screen colour" else runner.syncMode.name} · Active" else "Not running", 12, if (on) Color(0xFF3DFF9A) else Dim)
 
     // orb and bar ring
     val shown = if (on) argb(live.rgb) else hexColor(store.color)
@@ -179,9 +180,10 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
     }
 
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Segmented(listOf("Mic", "Phone"), if (phone) 1 else 0, Modifier.weight(1f)) { phone = it == 1; store.phoneAudio = phone }
+        Segmented(listOf("Mic", "Phone", "Screen"), sources.indexOf(source), Modifier.weight(1.6f)) { source = sources[it]; store.source = source }
         Pill(if (on) "Stop sync" else "Start sync", on = true, accent = if (on) Magenta else Cyan, modifier = Modifier.weight(1f), onClick = { if (on) runner.stop() else ui.startSync() })
     }
+    if (source == "screen") T("Screen colour follows what is on the display. DRM apps (Netflix, Prime, Disney+, Hotstar) show as black.", 11, Dim)
 
     Cap("MODE")
     val custom = remember { mutableStateListOf(*store.syncModes.toTypedArray()) }
@@ -194,7 +196,7 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
     var bMotion by remember(sel) { mutableStateOf(sel.motion) }
     var bSpeed by remember(sel) { mutableIntStateOf(sel.speed) }
     val tiles = allSyncModes(custom.toList()).map { m -> MT(m.name, MODE_ICONS[m.name] ?: STAR, true) { pick(m) } } +
-        MT("Auto", "M12 2a10 10 0 1 0 10 10M12 6v6l4 2", false) {} + MT("New", "M12 5v14M5 12h14", true) { bName = "New mode" }
+        MT("Auto", "M12 2a10 10 0 1 0 10 10M12 6v6l4 2", true) { pick(AUTO) } + MT("New", "M12 5v14M5 12h14", true) { bName = "New mode" }
     tiles.chunked(4).forEach { row ->
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             row.forEach { ModeTile(it.name, it.icon, it.name == sel.name, Modifier.weight(1f), it.enabled, it.act) }
@@ -202,13 +204,24 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
         }
     }
 
+    if (sel.name == AUTO.name) T(if (runner.autoName.isEmpty()) "Auto listens for 8 s, then picks a mode." else "Auto chose: ${runner.autoName}", 12, Cyan)
+
+    var drops by remember { mutableStateOf(store.drops) }
+    var autoSync by remember { mutableStateOf(store.autoSync) }
     Glass {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 T("Drop detection", 13)
-                T("White burst when the drop lands (next update)", 11, Dim)
+                T("White burst when the drop lands", 11, Dim)
             }
-            Toggle(false, "Drop detection", enabled = false) {}
+            Toggle(drops, "Drop detection") { drops = it; store.drops = it }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T("Auto-start sync", 13)
+                T("Offers sync when music starts; stops 10 s after it ends", 11, Dim)
+            }
+            Toggle(autoSync, "Auto-start sync") { autoSync = it; ui.setAutoSync(it) }
         }
     }
 
@@ -280,10 +293,16 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
             }
             if (pals.size < 12) AddDot("Add sync colour") { pals.add(pals.last()); runner.changePalette(pals.toList()); editing = pals.lastIndex }
         }
+        var art by remember { mutableStateOf(store.artPal) }
+        val access = ui.listenerGranted()
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-            Pill("Album art", on = false, enabled = false, modifier = Modifier.weight(1f), onClick = {})
-            Pill("Photo", on = false, enabled = false, modifier = Modifier.weight(1f), onClick = {})
+            Pill("Album art", art, { art = !art; runner.useArt(art) }, Modifier.weight(1f))
+            Pill("Photo", false, { ui.pickPhoto() }, Modifier.weight(1f))
         }
+        if (art && !access) {
+            T("Album art needs notification access to read the current track.", 11, Dim)
+            Pill("Allow notification access", true, { ui.openListenerSettings() })
+        } else if (art) T("Using the colours of the current cover" + (if (runner.art == null) " (nothing playing yet)" else ""), 11, Dim)
         Labeled("Sensitivity trim", "%+.0f dB".format((psens - 50) / 50f * 12f)) {
             GSlider(psens.toFloat(), 1f..100f, "Sensitivity trim") { psens = it.toInt(); store.psens = psens }
         }

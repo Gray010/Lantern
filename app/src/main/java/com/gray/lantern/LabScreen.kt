@@ -22,6 +22,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -221,6 +222,44 @@ private fun RawHex(ble: Ble) {
     })
 }
 
+// Byte stepper: the arrows step by 1, hold for 16.
+@Composable
+private fun ByteCell(v: Int, modifier: Modifier, onChange: (Int) -> Unit) {
+    Column(modifier, Arrangement.spacedBy(2.dp), Alignment.CenterHorizontally) {
+        Box(Modifier.size(48.dp, 40.dp).press({ onChange((v + 1) and 255) }, { onChange((v + 16) and 255) }).semantics { contentDescription = "Increase byte, hold for 16" }, Alignment.Center) { T("▲", 14, Cyan) }
+        T("%02X".format(v), 16, mono = true, bold = true)
+        Box(Modifier.size(48.dp, 40.dp).press({ onChange((v - 1) and 255) }, { onChange((v - 16) and 255) }).semantics { contentDescription = "Decrease byte, hold for 16" }, Alignment.Center) { T("▼", 14, Cyan) }
+    }
+}
+
+// The pixel / segment commands are unknown, so nothing is seeded except an empty frame: build a command byte by byte,
+// send it, and log whether the strip did anything, like the effect explorer.
+@Composable
+private fun PixelProbe(ble: Ble) {
+    val templates = remember { mutableStateListOf(listOf(0x7E, 0, 0, 0, 0, 0, 0, 0, 0xEF)) }
+    var i by remember { mutableIntStateOf(0) }
+    val cur = templates[i]
+    val hex = Cmd.hex(ByteArray(9) { cur[it].toByte() })
+    T("Pixel count and per-segment commands are unknown. Edit the bytes, send one frame, log what the strip did. Nothing here is a known command.", 12, Dim)
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("◀", false, { i = (i - 1 + templates.size) % templates.size })
+        T("Template ${i + 1}/${templates.size}", 14)
+        Pill("▶", false, { i = (i + 1) % templates.size })
+        Pill("Copy", false, { templates.add(cur); i = templates.lastIndex })
+    }
+    listOf(0..4, 5..8).forEach { r ->
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceEvenly) {
+            r.forEach { b -> ByteCell(cur[b], Modifier) { v -> templates[i] = cur.toMutableList().also { it[b] = v } } }
+        }
+    }
+    T(hex.chunked(2).joinToString(" "), 13, Dim, mono = true)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Pill("Send", true, { ble.send("probe" + System.nanoTime(), ByteArray(9) { cur[it].toByte() }) })
+        Pill("Worked", false, { ble.note("PROBE $hex: worked") })
+        Pill("Nothing", false, { ble.note("PROBE $hex: nothing") })
+    }
+}
+
 private class Exp(val id: String, val name: String, val sub: String, val brush: Brush, val glow: Color)
 
 private fun solid(c: Color) = Brush.linearGradient(listOf(c, c))
@@ -232,6 +271,7 @@ private val EXPS = listOf(
     Exp("mic", "Controller mic", "On/off · effects 0x80–0x87 · sensitivity", solid(Cyan), Cyan),
     Exp("rate", "Send rate test", "Writes per second, failures, delay", solid(Magenta), Magenta),
     Exp("write", "Write type", "With / without response", solid(Color(0xFF3A5BFF)), Color(0xFF3A5BFF)),
+    Exp("probe", "Pixel / segment probe", "Byte steppers · Send · Worked / Nothing", solid(Color(0xFF3DFF6A)), Color(0xFF3DFF6A)),
     Exp("raw", "Raw hex", "Tap-to-fill list of known commands", solid(Color(0xFFFF8A00)), Color(0xFFFF8A00)),
 )
 
@@ -263,6 +303,7 @@ fun LabScreen(ble: Ble, store: Store) {
                     "mic" -> ControllerMic(ble, store)
                     "rate" -> SendRate(ble)
                     "write" -> WriteType(ble)
+                    "probe" -> PixelProbe(ble)
                     else -> RawHex(ble)
                 }
             }

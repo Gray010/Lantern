@@ -25,6 +25,11 @@ val PRESETS = listOf(
 
 fun allSyncModes(custom: List<SyncMode>) = PRESETS + custom
 
+// Not a real mode: Runner swaps in a preset every ~8 s (see AutoPicker).
+val AUTO = SyncMode("Auto", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true)
+
+fun pickableModes(custom: List<SyncMode>) = allSyncModes(custom) + AUTO
+
 // Stored as "name|from|reacts|motion|speed"; the UI strips '|' from names.
 fun SyncMode.encode() = "$name|${from.name}|${reacts.name}|${motion.name}|$speed"
 fun decodeMode(s: String) = s.split("|").let { SyncMode(it[0], From.valueOf(it[1]), Reacts.valueOf(it[2]), Motion.valueOf(it[3]), it[4].toInt()) }

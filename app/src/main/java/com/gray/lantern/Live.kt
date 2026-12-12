@@ -34,6 +34,8 @@ class LiveTracker(private val src: String) {
     private var fps = 0
     private var fpsT = 0L
 
+    fun bpm() = bpmOf(beatTimes.toList())
+
     fun beat(now: Long) {
         beats++; lastBeat = now
         beatTimes.addLast(now)

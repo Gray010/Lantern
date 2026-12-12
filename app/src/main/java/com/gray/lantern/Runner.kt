@@ -4,10 +4,13 @@ import android.annotation.SuppressLint
 import android.app.Application
 import android.content.Intent
 import android.graphics.Color as AColor
+import android.graphics.PixelFormat
+import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
+import android.media.ImageReader
 import android.media.MediaRecorder
 import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
@@ -34,6 +37,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 const val MIC = "mic"
+const val SCREEN = "screen"
+private val WHITE = floatArrayOf(255f, 255f, 255f)
 
 // Runs one evening mode or the music sync (mic or phone audio). Start/stop from the UI (foreground) or the notification.
 @SuppressLint("MissingPermission") // callers check RECORD_AUDIO first
@@ -46,8 +51,13 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     var bright by mutableIntStateOf(store.bright); private set
     var startedAt = 0L; private set // elapsedRealtime when the running mode began (Sunset progress)
     var palette by mutableStateOf(store.syncPal); private set
+    var art by mutableStateOf<List<String>?>(null); private set // palette from the current track's cover, overrides [palette]
     private var palRgb = palette.map(::rgbOf)
-    var syncMode by mutableStateOf(allSyncModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0])
+    var autoName by mutableStateOf(""); private set // preset Auto is using right now
+    var autoStarted = false // sync was started by AutoSync (it may also stop it)
+    var phoneSource = false; private set
+    private var pendingOn = false // tile asked for power on before the strip was connected
+    var syncMode by mutableStateOf(pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0])
     var powered by mutableStateOf(true); private set // what the strip is really doing, for the On/Off button
     var projReq: Pair<Int, Intent>? = null // projection result handed to the service
     private var proj = CompletableDeferred<MediaProjection?>()
@@ -58,6 +68,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         ble.onConnected = {
             if (running == null) sendSaved()
             else { last = -1; ble.send("b", Cmd.bright(store.bright)) }
+            if (pendingOn) { pendingOn = false; setPower(true) }
         }
     }
 
@@ -73,11 +84,38 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         ble.send("c", Cmd.color(r, g, b))
     }
 
-    fun setPower(on: Boolean) { powered = on; ble.send("p", if (on) Cmd.on() else Cmd.off()) }
+    fun setPower(on: Boolean) {
+        powered = on; ble.send("p", if (on) Cmd.on() else Cmd.off())
+        LanternTile.update(app as LanternApp)
+    }
+
+    fun connectAndPowerOn() { pendingOn = true; ble.connect() }
 
     fun changeBright(v: Int) { bright = v; store.bright = v; ble.send("b", Cmd.bright(v)) }
 
-    fun changePalette(l: List<String>) { store.syncPal = l; palette = l; palRgb = l.map(::rgbOf) }
+    fun changePalette(l: List<String>) { store.syncPal = l; palette = l; refreshPal() }
+
+    private fun refreshPal() { palRgb = (art ?: palette).map(::rgbOf) }
+
+    fun setArt(l: List<String>) { if (store.artPal) { art = l; refreshPal() } }
+
+    fun useArt(on: Boolean) {
+        store.artPal = on
+        if (on) (app as LanternApp).art.start() else { art = null; refreshPal() }
+    }
+
+    // What a scene should remember: "" (static colour), "evening:Candle" or "sync:Pulse".
+    fun modeId() = when (val r = running) { null, SCREEN -> ""; MIC -> "sync:${syncMode.name}"; else -> "evening:$r" }
+
+    // Previous/next mode from the notification: sync modes switch live, evening modes restart.
+    fun cycle(d: Int) {
+        val r = running
+        if (r == MIC) {
+            val all = pickableModes(store.syncModes)
+            syncMode = all[Math.floorMod(all.indexOfFirst { it.name == syncMode.name } + d, all.size)]
+            store.syncSel = syncMode.name
+        } else if (r != null && r != SCREEN) startMode(MODES[Math.floorMod(MODES.indexOf(r) + d, MODES.size)])
+    }
 
     // Put the strip back to the user's saved static colour and brightness.
     private fun sendSaved() {
@@ -106,7 +144,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     fun stop(restore: Boolean = true) {
         job?.cancel(); job = null
         if (running != null) {
-            running = null; live = LiveState()
+            running = null; live = LiveState(); autoName = ""; autoStarted = false; phoneSource = false
             app.stopService(Intent(app, LanternService::class.java))
             if (restore) sendSaved()
         }
@@ -149,6 +187,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         val phone = data != null
         val pj = CompletableDeferred<MediaProjection?>().also { proj = it }
         projReq = data?.let { code to it }
+        phoneSource = phone
         begin(MIC, {
             val mp = if (phone) withTimeoutOrNull(5000) { pj.await() } else null
             if (phone && mp == null) { withContext(Dispatchers.Main) { ble.note("Phone audio not granted"); stop() }; return@begin }
@@ -164,6 +203,10 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             val buf = ShortArray(1024) // samples are analysed and dropped, never stored
             val an = Analyzer(rate); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
             var beat = false; var lastSend = 0L
+            val dd = DropDetector(); var burstUntil = 0L
+            val picker = AutoPicker(); var chosen = PRESETS.first { it.name == picker.current }
+            var autoAt = SystemClock.elapsedRealtime() + 8000
+            var sumL = 0f; var sumB = 0f; var sumM = 0f; var sumT = 0f; var cnt = 0
             rec.startRecording()
             try {
                 while (isActive) {
@@ -174,17 +217,66 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val a = an.feed(buf, n, now)
                     beat = beat || a.beat
                     if (a.beat) lt.beat(now)
+                    if (store.drops && dd.feed(now, a.level, a.bass)) burstUntil = now + 250 // short white burst on the drop
+                    val auto = syncMode.name == AUTO.name
+                    if (auto) {
+                        sumL += a.level; sumB += a.bass; sumM += a.mid; sumT += a.treble; cnt++
+                        if (now >= autoAt) {
+                            val tot = (sumB + sumM + sumT).coerceAtLeast(1e-6f)
+                            chosen = PRESETS.first { it.name == picker.pick(lt.bpm(), sumL / cnt, sumB / tot, sumT / tot) }
+                            autoAt = now + 8000; sumL = 0f; sumB = 0f; sumM = 0f; sumT = 0f; cnt = 0
+                        }
+                    }
                     if (now - lastSend < 50) continue
                     val dt = (now - lastSend).coerceAtMost(100); lastSend = now
                     val trim = trimOf(store.psens)
-                    val c = syncFrame(syncMode, st, a.copy(beat = beat), palRgb, dt, trim)
+                    val frame = syncFrame(if (auto) chosen else syncMode, st, a.copy(beat = beat), palRgb, dt, trim)
+                    val c = if (now < burstUntil) WHITE else frame
                     beat = false
                     val ls = lt.frame(now, a, packRgb(c), (a.level * trim).coerceIn(0f, 1f), st.quiet, an.gain.peak)
-                    withContext(Dispatchers.Main) { push(c); if (ls != null) live = ls }
+                    withContext(Dispatchers.Main) { push(c); autoName = if (auto) chosen.name else ""; if (ls != null) live = ls }
                 }
             } finally {
                 rec.stop(); rec.release()
                 mp?.unregisterCallback(cb); mp?.stop() // unregister first so our own stop does not end the next run
+            }
+        }, io = true)
+    }
+
+    // Screen colour: a tiny VirtualDisplay, averaged with a saturation boost, eased, ~15 fps. Pixels are used and dropped.
+    fun startScreen(code: Int, data: Intent) {
+        val pj = CompletableDeferred<MediaProjection?>().also { proj = it }
+        projReq = code to data
+        begin(SCREEN, {
+            val mp = withTimeoutOrNull(5000) { pj.await() }
+            if (mp == null) { withContext(Dispatchers.Main) { ble.note("Screen capture not granted"); stop() }; return@begin }
+            val cb = object : MediaProjection.Callback() { override fun onStop() { scope.launch { stop() } } }
+            mp.registerCallback(cb, Handler(Looper.getMainLooper()))
+            val dm = app.resources.displayMetrics
+            val w = 48; val h = (w * dm.heightPixels / dm.widthPixels).coerceIn(16, 128) // keeps the screen's shape
+            val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
+            val vd = mp.createVirtualDisplay("lantern", w, h, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, null)
+            val px = IntArray(w * h); val lt = LiveTracker("Screen ${w}x$h")
+            var cur: FloatArray? = null
+            try {
+                while (isActive) {
+                    delay(66)
+                    val img = reader.acquireLatestImage() ?: continue
+                    try {
+                        val pl = img.planes[0]; val b = pl.buffer
+                        for (y in 0 until h) for (x in 0 until w) {
+                            val o = y * pl.rowStride + x * pl.pixelStride // RGBA bytes
+                            px[y * w + x] = (0xFF shl 24) or ((b.get(o).toInt() and 255) shl 16) or ((b.get(o + 1).toInt() and 255) shl 8) or (b.get(o + 2).toInt() and 255)
+                        }
+                    } finally { img.close() }
+                    val c = screenColor(px).let { n -> cur?.let { mix(it, n, 0.35f) } ?: n }
+                    cur = c
+                    val ls = lt.frame(SystemClock.elapsedRealtime(), Audio(0f, 0f, 0f, 0f, false), packRgb(c), 1f, 0f, 1f)
+                    withContext(Dispatchers.Main) { push(c); if (ls != null) live = ls }
+                }
+            } finally {
+                vd.release(); reader.close()
+                mp.unregisterCallback(cb); mp.stop()
             }
         }, io = true)
     }

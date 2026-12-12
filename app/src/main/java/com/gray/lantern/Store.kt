@@ -11,6 +11,8 @@ private val DEFAULT_PRESETS = listOf(
 private val DEFAULT_SYNC_PAL = listOf("#FF0040", "#FF8A00", "#FFE600", "#3DFF6A", "#00F0FF", "#3A5BFF", "#B000FF", "#FF00A8")
 private val DEFAULT_FADE = listOf("#ff7a1a", "#ff3d5e", "#9b5cff", "#ffb347")
 
+data class Scene(val name: String, val color: String, val bright: Int, val mode: String)
+
 class Store(private val p: SharedPreferences) {
     var color: String get() = p.getString("color", null) ?: "#ff8a3d"; set(v) = p.edit().putString("color", v).apply()
     var bright: Int get() = p.getInt("bright", 60); set(v) = p.edit().putInt("bright", v).apply()
@@ -20,7 +22,15 @@ class Store(private val p: SharedPreferences) {
     var mspeed: Int get() = p.getInt("mspeed", 40); set(v) = p.edit().putInt("mspeed", v).apply()
     var psens: Int get() = p.getInt("psens", 60); set(v) = p.edit().putInt("psens", v).apply()
     var sunsetMin: Int get() = p.getInt("sunsetMin", 20); set(v) = p.edit().putInt("sunsetMin", v).apply()
-    var phoneAudio: Boolean get() = p.getBoolean("phoneAudio", true); set(v) = p.edit().putBoolean("phoneAudio", v).apply()
+    var source: String // "mic", "phone" or "screen"; v3.1 stored a phoneAudio boolean
+        get() = p.getString("source", null) ?: if (p.getBoolean("phoneAudio", true)) "phone" else "mic"
+        set(v) = p.edit().putString("source", v).apply()
+    var drops: Boolean get() = p.getBoolean("drops", false); set(v) = p.edit().putBoolean("drops", v).apply()
+    var autoSync: Boolean get() = p.getBoolean("autoSync", false); set(v) = p.edit().putBoolean("autoSync", v).apply()
+    var artPal: Boolean get() = p.getBoolean("artPal", false); set(v) = p.edit().putBoolean("artPal", v).apply()
+    var scenes: List<Scene> // one per line: name|colour|brightness|mode ("", "evening:Candle" or "sync:Pulse")
+        get() = runCatching { (p.getString("scenes", "") ?: "").lines().filter { it.isNotBlank() }.map { l -> l.split("|").let { Scene(it[0], it[1], it[2].toInt(), it[3]) } } }.getOrDefault(emptyList())
+        set(v) = p.edit().putString("scenes", v.joinToString("\n") { "${it.name}|${it.color}|${it.bright}|${it.mode}" }).apply()
     var syncSel: String get() = p.getString("syncSel", null) ?: "Pulse"; set(v) = p.edit().putString("syncSel", v).apply()
     var syncModes: List<SyncMode> // custom modes only, one per line
         get() = runCatching { (p.getString("syncModes", "") ?: "").lines().filter { it.isNotBlank() }.map(::decodeMode) }.getOrDefault(emptyList())

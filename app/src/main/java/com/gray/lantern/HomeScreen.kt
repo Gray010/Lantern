@@ -18,6 +18,11 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -164,4 +169,50 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
         Pill("+ Save current", on = false, onClick = { presets.add("Saved" to hex); store.presets = presets.toList() })
     }
     T("Long-press a preset to remove it.", 11, Dim)
+
+    val scenes = remember { mutableStateListOf(*store.scenes.toTypedArray()) }
+    var naming by remember { mutableStateOf(false) }
+    fun applyScene(sc: Scene) {
+        val f = FloatArray(3).also { AColor.colorToHSV(AColor.parseColor(sc.color), it) }
+        hue = f[0]; sat = f[1]; hex = sc.color
+        store.color = sc.color; runner.changeBright(sc.bright)
+        val kind = sc.mode.substringBefore(':'); val m = sc.mode.substringAfter(':', "")
+        if (kind == "evening") ui.startMode(m)
+        else {
+            if (kind == "sync") pickableModes(store.syncModes).firstOrNull { it.name == m }?.let { runner.syncMode = it; store.syncSel = it.name }
+            if (runner.running != MIC) { runner.stop(); ble.send("c", colorCmd(sc.color)) } // a sync scene only picks the mode; starting needs consent
+        }
+    }
+    T("Scenes", 13, Dim)
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(0.dp)) {
+        scenes.toList().forEachIndexed { i, sc ->
+            Pill(sc.name, on = false, onClick = { applyScene(sc) }, accent = hexColor(sc.color), lead = hexColor(sc.color), onLong = {
+                scenes.removeAt(i); store.scenes = scenes.toList()
+            })
+        }
+        Pill("+ Save scene", on = false, onClick = { naming = true })
+    }
+    T("A scene is colour, brightness and the running mode. Long-press to delete.", 11, Dim)
+    if (naming) NameDialog("Save scene", "Scene ${scenes.size + 1}", { naming = false }) { n ->
+        scenes.add(Scene(n, hex, runner.bright, runner.modeId())); store.scenes = scenes.toList(); naming = false
+    }
+}
+
+@Composable
+private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, onDone: (String) -> Unit) {
+    var name by remember { mutableStateOf(initial) }
+    val clean = name.replace("|", " ").replace("\n", " ").trim()
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = Color(0xFF1B1340), titleContentColor = Frost, textContentColor = Frost,
+        confirmButton = { TextButton(enabled = clean.isNotEmpty(), onClick = { onDone(clean) }) { T("Save", 14, Cyan, bold = true) } },
+        dismissButton = { TextButton(onClick = onDismiss) { T("Cancel", 14, Dim) } },
+        title = { T(title, 18, head = true) },
+        text = {
+            OutlinedTextField(
+                name, { name = it }, singleLine = true, textStyle = TextStyle(color = Frost, fontFamily = Inter),
+                colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Cyan, unfocusedBorderColor = Edge, cursorColor = Cyan, focusedTextColor = Frost, unfocusedTextColor = Frost),
+            )
+        },
+    )
 }
