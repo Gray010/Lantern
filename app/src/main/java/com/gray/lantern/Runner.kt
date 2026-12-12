@@ -97,7 +97,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     private fun refreshPal() { palRgb = (art ?: palette).map(::rgbOf) }
 
-    fun setArt(l: List<String>) { if (store.artPal) { art = l; refreshPal() } }
+    fun applyArt(l: List<String>) { if (store.artPal) { art = l; refreshPal() } }
 
     fun useArt(on: Boolean) {
         store.artPal = on

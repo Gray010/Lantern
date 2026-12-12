@@ -48,7 +48,7 @@ class Art(private val app: LanternApp) {
             val px = IntArray(32 * 32)
             Bitmap.createScaledBitmap(bmp, 32, 32, true).getPixels(px, 0, 32, 0, 0, 32, 32)
             val pal = extractPalette(px).map { "#%06X".format(it) }
-            if (pal.size >= 2) app.runner.setArt(pal)
+            if (pal.size >= 2) app.runner.applyArt(pal)
         }
     }
 }
