@@ -1,0 +1,34 @@
+package com.gray.lantern
+
+import android.content.SharedPreferences
+import org.json.JSONArray
+import org.json.JSONObject
+
+private val DEFAULT_PRESETS = listOf(
+    "Candle" to "#ff7a1a", "Amber" to "#ffb347", "Dusk" to "#ff5e62",
+    "Lavender" to "#9b7bff", "Warm white" to "#ffd6a0",
+)
+private val DEFAULT_FADE = listOf("#ff7a1a", "#ff3d5e", "#9b5cff", "#ffb347")
+
+class Store(private val p: SharedPreferences) {
+    var color: String get() = p.getString("color", null) ?: "#ff8a3d"; set(v) = p.edit().putString("color", v).apply()
+    var bright: Int get() = p.getInt("bright", 60); set(v) = p.edit().putInt("bright", v).apply()
+    var fx: Int get() = p.getInt("fx", 39); set(v) = p.edit().putInt("fx", v).apply()
+    var fspeed: Int get() = p.getInt("fspeed", 50); set(v) = p.edit().putInt("fspeed", v).apply()
+    var csens: Int get() = p.getInt("csens", 50); set(v) = p.edit().putInt("csens", v).apply()
+    var mspeed: Int get() = p.getInt("mspeed", 40); set(v) = p.edit().putInt("mspeed", v).apply()
+    var psens: Int get() = p.getInt("psens", 60); set(v) = p.edit().putInt("psens", v).apply()
+    var sunsetMin: Int get() = p.getInt("sunsetMin", 20); set(v) = p.edit().putInt("sunsetMin", v).apply()
+    var fade: List<String>
+        get() = runCatching {
+            val a = JSONArray(p.getString("fade", null) ?: return DEFAULT_FADE)
+            List(a.length()) { a.getString(it) }
+        }.getOrDefault(DEFAULT_FADE)
+        set(v) = p.edit().putString("fade", JSONArray(v).toString()).apply()
+    var presets: List<Pair<String, String>>
+        get() = runCatching {
+            val a = JSONArray(p.getString("presets", null) ?: return DEFAULT_PRESETS)
+            List(a.length()) { a.getJSONObject(it).let { o -> o.getString("n") to o.getString("c") } }
+        }.getOrDefault(DEFAULT_PRESETS)
+        set(v) = p.edit().putString("presets", JSONArray(v.map { JSONObject().put("n", it.first).put("c", it.second) }).toString()).apply()
+}

@@ -1,8 +1,6 @@
 package com.gray.lantern
 
 import android.Manifest
-import android.content.Context
-import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.graphics.Color as AColor
 import android.os.Bundle
@@ -32,6 +30,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
@@ -65,8 +64,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
 
 private val BG = Color(0xFF16110D)
 private val CARD = Color(0xFF221A14)
@@ -75,43 +72,51 @@ private val TEXT = Color(0xFFF6E9DA)
 private val DIM = Color(0xFFB59F8A)
 private val ACCENT = Color(0xFFFFA24C)
 
-private val DEFAULT_PRESETS = listOf(
-    "Candle" to "#ff7a1a", "Amber" to "#ffb347", "Dusk" to "#ff5e62",
-    "Lavender" to "#9b7bff", "Warm white" to "#ffd6a0",
-)
-
-class Store(private val p: SharedPreferences) {
-    var color: String get() = p.getString("color", null) ?: "#ff8a3d"; set(v) = p.edit().putString("color", v).apply()
-    var bright: Int get() = p.getInt("bright", 60); set(v) = p.edit().putInt("bright", v).apply()
-    var fx: Int get() = p.getInt("fx", 39); set(v) = p.edit().putInt("fx", v).apply()
-    var fspeed: Int get() = p.getInt("fspeed", 50); set(v) = p.edit().putInt("fspeed", v).apply()
-    var csens: Int get() = p.getInt("csens", 50); set(v) = p.edit().putInt("csens", v).apply()
-    var presets: List<Pair<String, String>>
-        get() = runCatching {
-            val a = JSONArray(p.getString("presets", null) ?: return DEFAULT_PRESETS)
-            List(a.length()) { a.getJSONObject(it).let { o -> o.getString("n") to o.getString("c") } }
-        }.getOrDefault(DEFAULT_PRESETS)
-        set(v) = p.edit().putString("presets", JSONArray(v.map { JSONObject().put("n", it.first).put("c", it.second) }).toString()).apply()
-}
-
 class MainActivity : ComponentActivity() {
     private lateinit var ble: Ble
+    private lateinit var runner: Runner
+    private var pending: (() -> Unit)? = null
     private val askPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) ble.connect() else ble.note("Bluetooth permission denied")
     }
+    // denied notifications only hide the notification; the mode still runs
+    private val askNotif = registerForActivityResult(ActivityResultContracts.RequestPermission()) { pending?.invoke(); pending = null }
+    private val askMic = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        if (it) pending?.invoke() else ble.note("Microphone permission denied")
+        pending = null
+    }
+
+    private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
 
     private fun connect() {
-        if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) ble.connect()
+        if (granted(Manifest.permission.BLUETOOTH_CONNECT)) ble.connect()
         else askPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+    }
+
+    // The foreground service type connectedDevice needs BLUETOOTH_CONNECT, so connect first.
+    private fun startMode(name: String) {
+        if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) { ble.note("Connect first"); return }
+        if (granted(Manifest.permission.POST_NOTIFICATIONS)) runner.startMode(name)
+        else { pending = { runner.startMode(name) }; askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
+    private fun startMic() {
+        if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) { ble.note("Connect first"); return }
+        if (granted(Manifest.permission.RECORD_AUDIO)) runner.startMic()
+        else { pending = { runner.startMic() }; askMic.launch(Manifest.permission.RECORD_AUDIO) }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        ble = Ble(applicationContext)
-        val store = Store(getSharedPreferences("lantern.v1", Context.MODE_PRIVATE))
+        val app = application as LanternApp
+        ble = app.ble
+        runner = app.runner
+        val store = app.store
         ble.onConnected = {
-            ble.send("c", colorCmd(store.color))
-            ble.send("b", Cmd.bright(store.bright))
+            if (runner.running == null) {
+                ble.send("c", colorCmd(store.color))
+                ble.send("b", Cmd.bright(store.bright))
+            } else runner.onReconnect()
         }
         setContent {
             MaterialTheme(
@@ -128,7 +133,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        if (tab == 0) LanternTab(ble, store, ::connect) else TestsTab(ble, store)
+                        if (tab == 0) LanternTab(ble, store, runner, ::connect, ::startMode, ::startMic) else TestsTab(ble, store)
                     }
                 }
             }
@@ -137,7 +142,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        if (isFinishing) ble.disconnect()
+        if (isFinishing && runner.running == null) ble.disconnect()
     }
 }
 
@@ -167,7 +172,7 @@ private fun Dim(s: String) = Text(s, color = DIM, fontSize = 13.sp)
 private fun Mono(s: String) = Text(s, color = DIM, fontSize = 12.sp, fontFamily = FontFamily.Monospace)
 
 @Composable
-private fun LanternTab(ble: Ble, store: Store, connect: () -> Unit) {
+private fun LanternTab(ble: Ble, store: Store, runner: Runner, connect: () -> Unit, startMode: (String) -> Unit, startMic: () -> Unit) {
     val init = remember { FloatArray(3).also { AColor.colorToHSV(AColor.parseColor(store.color), it) } }
     var hue by remember { mutableFloatStateOf(init[0]) }
     var sat by remember { mutableFloatStateOf(init[1]) }
@@ -176,7 +181,7 @@ private fun LanternTab(ble: Ble, store: Store, connect: () -> Unit) {
     var power by remember { mutableStateOf(true) }
     val presets = remember { mutableStateListOf(*store.presets.toTypedArray()) }
 
-    fun setColor(h: String) { hex = h; store.color = h; ble.send("c", colorCmd(h)) }
+    fun setColor(h: String) { runner.stop(); hex = h; store.color = h; ble.send("c", colorCmd(h)) }
 
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Lantern", fontSize = 28.sp, color = TEXT, modifier = Modifier.weight(1f))
@@ -186,7 +191,7 @@ private fun LanternTab(ble: Ble, store: Store, connect: () -> Unit) {
             ble.send("p", if (power) Cmd.on() else Cmd.off())
         }) { Text(if (power) "On" else "Off") }
     }
-    Text(ble.state, color = DIM)
+    Text(ble.state + (runner.running?.let { " · ${if (it == MIC) "mic sync" else it} running" } ?: ""), color = DIM)
     Box(Modifier.size(100.dp).clip(RoundedCornerShape(24.dp)).background(Color(AColor.parseColor(hex))))
 
     Section("Colour") {
@@ -216,6 +221,76 @@ private fun LanternTab(ble: Ble, store: Store, connect: () -> Unit) {
             }
         }
         OutlinedButton(onClick = { presets.add("Saved" to hex); store.presets = presets.toList() }) { Text("+ Save current colour") }
+    }
+
+    var mspeed by remember { mutableIntStateOf(store.mspeed) }
+    var sunsetMin by remember { mutableIntStateOf(store.sunsetMin) }
+    val fade = remember { mutableStateListOf(*store.fade.toTypedArray()) }
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var eh by remember { mutableFloatStateOf(0f) }
+    var es by remember { mutableFloatStateOf(1f) }
+    Section("Evening modes") {
+        MODES.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                row.forEach { m ->
+                    val mod = Modifier.weight(1f)
+                    val pad = PaddingValues(horizontal = 2.dp)
+                    if (runner.running == m) Button(onClick = { startMode(m) }, modifier = mod, contentPadding = pad) { Text(m, fontSize = 12.sp, maxLines = 1) }
+                    else OutlinedButton(onClick = { startMode(m) }, modifier = mod, contentPadding = pad) { Text(m, fontSize = 12.sp, maxLines = 1) }
+                }
+            }
+        }
+        Text("Mode speed", color = DIM)
+        Slider(mspeed.toFloat(), { mspeed = it.toInt(); store.mspeed = mspeed }, valueRange = 1f..100f)
+        Text("Fade / music colours", color = DIM)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            fade.forEachIndexed { i, c ->
+                Box(
+                    Modifier.size(44.dp).clip(CircleShape).background(Color(AColor.parseColor(c)))
+                        .semantics { contentDescription = "Colour ${i + 1}" }
+                        .clickable {
+                            val f = FloatArray(3).also { AColor.colorToHSV(AColor.parseColor(c), it) }
+                            eh = f[0]; es = f[1]; editing = i
+                        },
+                )
+            }
+        }
+        Text("Sunset length", color = DIM)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf(10, 20, 30, 45, 60).forEach { m ->
+                FilterChip(selected = m == sunsetMin, onClick = { sunsetMin = m; store.sunsetMin = m }, label = { Text("$m") })
+            }
+        }
+        Button(onClick = { runner.stop() }, enabled = runner.running != null, modifier = Modifier.fillMaxWidth()) { Text("Stop") }
+    }
+
+    editing?.let { i ->
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            confirmButton = {
+                TextButton(onClick = { fade[i] = hsvHex(eh, es); store.fade = fade.toList(); editing = null }) { Text("OK") }
+            },
+            title = { Text("Colour ${i + 1}") },
+            text = {
+                Column {
+                    Box(Modifier.fillMaxWidth().height(32.dp).clip(RoundedCornerShape(8.dp)).background(Color(AColor.parseColor(hsvHex(eh, es)))))
+                    Text("Hue")
+                    Slider(eh, { eh = it }, valueRange = 0f..360f)
+                    Text("Saturation")
+                    Slider(es, { es = it }, valueRange = 0f..1f)
+                }
+            },
+        )
+    }
+
+    var psens by remember { mutableIntStateOf(store.psens) }
+    Section("Music") {
+        Button(onClick = { if (runner.running == MIC) runner.stop() else startMic() }) {
+            Text("Phone mic sync: ${if (runner.running == MIC) "on" else "off"}")
+        }
+        Text("Sensitivity", color = DIM)
+        Slider(psens.toFloat(), { psens = it.toInt(); store.psens = psens }, valueRange = 1f..100f)
+        Dim("Audio is analysed live and never saved.")
     }
 
     Section("Log") { ble.log.take(8).forEach { Mono(it) } }
