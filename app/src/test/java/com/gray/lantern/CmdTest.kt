@@ -1,0 +1,40 @@
+package com.gray.lantern
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+// Expected strings are copied from the hand tests and the capture; a wrong byte fails the build.
+class CmdTest {
+    private fun eq(expected: String, b: ByteArray) = assertEquals(expected, Cmd.hex(b))
+
+    @Test fun handTested() {
+        eq("7E000503FF000000EF", Cmd.color(255, 0, 0))
+        eq("7E0005030000FF00EF", Cmd.color(0, 0, 255))
+        eq("7E00013200000000EF", Cmd.bright(50))
+        eq("7E0404F00001FF00EF", Cmd.on())
+        eq("7E0404000000FF00EF", Cmd.off())
+    }
+
+    @Test fun fromCapture() {
+        eq("7E05032706FFFF00EF", Cmd.effect(0x27))
+        eq("7E04022FFFFFFF00EF", Cmd.speed(0x2F))
+        eq("7E040264FFFFFF00EF", Cmd.speed(0x64))
+        eq("7E040701FFFFFF00EF", Cmd.mic(true))
+        eq("7E040700FFFFFF00EF", Cmd.mic(false))
+        eq("7E07038004FFFF00EF", Cmd.micFx(0x80))
+        eq("7E040632FFFFFF00EF", Cmd.sens(0x32))
+    }
+
+    @Test fun clampsOutOfRange() {
+        eq("7E00016400000000EF", Cmd.bright(250))
+        eq("7E000503FF000000EF", Cmd.color(999, -5, 0))
+    }
+
+    @Test fun parseHex() {
+        eq("7E0005030000FF00EF", Cmd.parseHex("7e 00 05 03 00 00 ff 00 ef")!!)
+        assertNull(Cmd.parseHex("7E0"))
+        assertNull(Cmd.parseHex("zz"))
+        assertNull(Cmd.parseHex(""))
+    }
+}

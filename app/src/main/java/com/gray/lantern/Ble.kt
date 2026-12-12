@@ -1,0 +1,223 @@
+package com.gray.lantern
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCallback
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattCharacteristic.PROPERTY_INDICATE
+import android.bluetooth.BluetoothGattCharacteristic.PROPERTY_NOTIFY
+import android.bluetooth.BluetoothGattCharacteristic.PROPERTY_READ
+import android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE
+import android.bluetooth.BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE
+import android.bluetooth.BluetoothGattCharacteristic.WRITE_TYPE_DEFAULT
+import android.bluetooth.BluetoothGattCharacteristic.WRITE_TYPE_NO_RESPONSE
+import android.bluetooth.BluetoothGattDescriptor
+import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
+import android.bluetooth.BluetoothStatusCodes
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import java.time.LocalTime
+import java.util.UUID
+
+// All GATT work runs on the main thread: callbacks are posted to [h], so the queue needs no locks.
+@SuppressLint("MissingPermission") // MainActivity asks for BLUETOOTH_CONNECT before connect()
+class Ble(private val ctx: Context) {
+    companion object {
+        const val MAC = "BE:69:D7:21:C3:03"
+        val SVC: UUID = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb")
+        val CHR: UUID = UUID.fromString("0000fff3-0000-1000-8000-00805f9b34fb")
+        val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
+        const val WRITE_AUTO = 0
+        const val WRITE_WITH_RESPONSE = 1
+        const val WRITE_NO_RESPONSE = 2
+    }
+
+    private val h = Handler(Looper.getMainLooper())
+    private val adapter = ctx.getSystemService(BluetoothManager::class.java)?.adapter
+
+    var state by mutableStateOf("Not connected"); private set
+    var connected by mutableStateOf(false); private set
+    var gattTable by mutableStateOf(""); private set
+    var writeMode by mutableIntStateOf(WRITE_AUTO)
+    val log = mutableStateListOf<String>() // newest first
+    var onConnected: () -> Unit = {}
+
+    // counters for the send-rate test
+    var sent = 0; var ok = 0; var failed = 0; var latencySum = 0L
+    fun resetStats() { sent = 0; ok = 0; failed = 0; latencySum = 0 }
+
+    private var gatt: BluetoothGatt? = null
+    private var ch: BluetoothGattCharacteristic? = null
+    private var wanted = false // user wants to stay connected
+    private var retries = 0
+
+    // write queue: one write in flight, latest value per key wins, one retry
+    private val q = LinkedHashMap<String, ByteArray>()
+    private var inFlight: ByteArray? = null
+    private var tries = 0
+    private var t0 = 0L
+    private val timeout = Runnable { finish(false, "timeout") }
+
+    fun note(s: String) {
+        log.add(0, "${LocalTime.now().withNano(0)} $s")
+        if (log.size > 300) log.removeAt(log.lastIndex)
+    }
+
+    fun connect() {
+        val a = adapter
+        if (a == null || !a.isEnabled) { state = "Bluetooth is off. Turn it on, then tap Connect."; return }
+        wanted = true; retries = 0
+        open(a.getRemoteDevice(MAC))
+    }
+
+    fun disconnect() {
+        wanted = false
+        h.removeCallbacksAndMessages(null)
+        gatt?.disconnect(); gatt?.close(); gatt = null
+        reset(); state = "Disconnected"
+    }
+
+    fun send(key: String, bytes: ByteArray) { q[key] = bytes; pump() }
+
+    private fun open(d: BluetoothDevice) {
+        state = if (retries == 0) "Connecting…" else "Lost connection, retry $retries/5…"
+        gatt?.close()
+        gatt = d.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE)
+    }
+
+    private fun reset() {
+        h.removeCallbacks(timeout)
+        ch = null; connected = false; inFlight = null; descBusy = false; descQ.clear()
+    }
+
+    private fun pump() {
+        if (inFlight != null || descBusy || q.isEmpty() || ch == null) return
+        val k = q.keys.first()
+        val v = q.remove(k)!!
+        inFlight = v; tries = 0; sent++
+        write(v)
+    }
+
+    private fun write(v: ByteArray) {
+        val g = gatt ?: return
+        val c = ch ?: return
+        val type = when (writeMode) {
+            WRITE_WITH_RESPONSE -> WRITE_TYPE_DEFAULT
+            WRITE_NO_RESPONSE -> WRITE_TYPE_NO_RESPONSE
+            else -> if (c.properties and PROPERTY_WRITE_NO_RESPONSE != 0) WRITE_TYPE_NO_RESPONSE else WRITE_TYPE_DEFAULT
+        }
+        t0 = SystemClock.elapsedRealtime()
+        val rc = g.writeCharacteristic(c, v, type)
+        if (rc != BluetoothStatusCodes.SUCCESS) h.postDelayed({ finish(false, "busy $rc") }, 50)
+        else h.postDelayed(timeout, 1000)
+    }
+
+    private fun finish(success: Boolean, why: String) {
+        h.removeCallbacks(timeout)
+        val v = inFlight ?: return
+        when {
+            success -> { ok++; latencySum += SystemClock.elapsedRealtime() - t0; note("→ ${Cmd.hex(v)}") }
+            tries == 0 && ch != null -> { tries++; write(v); return }
+            else -> { failed++; note("✗ ${Cmd.hex(v)} ($why)") }
+        }
+        inFlight = null
+        pump()
+    }
+
+    // notifications (Tests tab): subscribe to every notify/indicate characteristic, one descriptor write at a time
+    private val descQ = ArrayDeque<BluetoothGattCharacteristic>()
+    private var descBusy = false
+
+    fun listen() {
+        val g = gatt ?: return
+        descQ.clear()
+        g.services.flatMap { it.characteristics }
+            .filter { it.properties and (PROPERTY_NOTIFY or PROPERTY_INDICATE) != 0 }
+            .forEach { descQ.add(it) }
+        note("Listening on ${descQ.size} characteristic(s)")
+        nextDesc()
+    }
+
+    private fun nextDesc() {
+        val g = gatt ?: return
+        if (inFlight != null) { h.postDelayed(::nextDesc, 100); return }
+        val c = descQ.removeFirstOrNull() ?: run { descBusy = false; pump(); return }
+        g.setCharacteristicNotification(c, true)
+        val d = c.getDescriptor(CCCD) ?: return nextDesc()
+        val v = if (c.properties and PROPERTY_NOTIFY != 0) BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE
+                else BluetoothGattDescriptor.ENABLE_INDICATION_VALUE
+        descBusy = true
+        if (g.writeDescriptor(d, v) != BluetoothStatusCodes.SUCCESS) { note("✗ listen ${short(c.uuid)}"); nextDesc() }
+    }
+
+    private fun short(u: UUID) = u.toString().let { if (it.endsWith("-0000-1000-8000-00805f9b34fb")) it.substring(4, 8) else it }
+
+    private fun props(p: Int) = listOf(
+        PROPERTY_READ to "read", PROPERTY_WRITE to "write", PROPERTY_WRITE_NO_RESPONSE to "write-no-resp",
+        PROPERTY_NOTIFY to "notify", PROPERTY_INDICATE to "indicate",
+    ).filter { p and it.first != 0 }.joinToString(", ") { it.second }
+
+    private val cb = object : BluetoothGattCallback() {
+        override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
+            h.post {
+                if (g != gatt) return@post
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    state = "Finding controls…"
+                    g.discoverServices()
+                    return@post
+                }
+                reset()
+                if (wanted && retries < 5) {
+                    retries++
+                    state = "Lost connection, retry $retries/5…"
+                    h.postDelayed({ if (wanted) open(g.device) }, 1000L * retries)
+                } else {
+                    wanted = false
+                    state = "Disconnected (code $status). Tap Connect."
+                }
+            }
+        }
+
+        override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
+            h.post {
+                if (g != gatt) return@post
+                gattTable = g.services.joinToString("\n") { s ->
+                    "Service ${short(s.uuid)}\n" + s.characteristics.joinToString("\n") { "  ${short(it.uuid)}  [${props(it.properties)}]" }
+                }
+                val c = g.getService(SVC)?.getCharacteristic(CHR)
+                if (c == null) { state = "Connected, but no FFF3 found"; note("No FFF0/FFF3 on this device"); return@post }
+                ch = c; connected = true; retries = 0
+                state = "Connected"
+                note("Connected. FFF3: ${props(c.properties)}")
+                onConnected()
+                pump()
+            }
+        }
+
+        override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
+            h.post { if (g == gatt) finish(status == BluetoothGatt.GATT_SUCCESS, "status $status") }
+        }
+
+        override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
+            h.post {
+                if (g != gatt) return@post
+                note("listen ${short(d.characteristic.uuid)}: ${if (status == 0) "ok" else "status $status"}")
+                descBusy = false
+                nextDesc()
+            }
+        }
+
+        override fun onCharacteristicChanged(g: BluetoothGatt, c: BluetoothGattCharacteristic, value: ByteArray) {
+            h.post { note("← ${short(c.uuid)}: ${Cmd.hex(value)}") }
+        }
+    }
+}
