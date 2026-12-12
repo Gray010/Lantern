@@ -6,6 +6,7 @@ import kotlin.math.exp
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.sqrt
 
 // Pure maths for music sync (no Android imports so SyncModesTest can run on the JVM).
@@ -18,7 +19,7 @@ data class SyncMode(val name: String, val from: From, val reacts: Reacts, val mo
 val PRESETS = listOf(
     SyncMode("Pulse", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true),
     SyncMode("Spectrum", From.SPECTRUM, Reacts.VOLUME, Motion.DRIFT, 50, true),
-    SyncMode("Beat flash", From.PALETTE, Reacts.BEAT, Motion.FLASH, 50, true),
+    SyncMode("Beat flash", From.PALETTE, Reacts.BEAT, Motion.FLASH, 10, true),
     SyncMode("Smooth flow", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 30, true),
 )
 
@@ -28,12 +29,32 @@ fun allSyncModes(custom: List<SyncMode>) = PRESETS + custom
 fun SyncMode.encode() = "$name|${from.name}|${reacts.name}|${motion.name}|$speed"
 fun decodeMode(s: String) = s.split("|").let { SyncMode(it[0], From.valueOf(it[1]), Reacts.valueOf(it[2]), Motion.valueOf(it[3]), it[4].toInt()) }
 
-// One analysed block of audio: overall level, three band levels (tilted so treble is visible) and a beat flag.
-data class Audio(val rms: Float, val bass: Float, val mid: Float, val treble: Float, val beat: Boolean)
+// One analysed block of audio: overall rms, three band levels (tilted so treble is visible), a beat flag and the
+// auto-gained level (rms / running peak, 0..1) that drives the colours.
+data class Audio(val rms: Float, val bass: Float, val mid: Float, val treble: Float, val beat: Boolean, val level: Float = rms)
+
+// Running peak of rms: instant attack, ~5 s release, so quiet and loud sources both reach the full 0..1 range.
+class AutoGain {
+    var peak = FLOOR; private set
+    private var last = 0L
+
+    fun norm(rms: Float, now: Long): Float {
+        val dt = if (last == 0L) 0f else (now - last) / 1000f
+        last = now
+        peak = max(rms, max(FLOOR, peak * exp(-dt / 5f))) // floor stops hiss being boosted to full scale
+        return (rms / peak).coerceIn(0f, 1f)
+    }
+
+    companion object { const val FLOOR = 0.02f }
+}
+
+// The sensitivity slider (1..100) is a trim of +-12 dB on top of the auto-gain.
+fun trimOf(psens: Int) = 10f.pow((psens - 50) / 50f * 12f / 20f)
 
 class Analyzer(private val rate: Int) {
     private var avg = 0.01f
     private var lastBeat = 0L
+    val gain = AutoGain()
 
     fun feed(b: ShortArray, n: Int, now: Long): Audio {
         var s = 0.0
@@ -43,7 +64,7 @@ class Analyzer(private val rate: Int) {
         val beat = r > avg * 1.5f && r > 0.01f && now - lastBeat > 250
         if (beat) lastBeat = now
         fun band(k: Float, vararg f: Int) = k * f.sumOf { goertzel(b, n, it).toDouble() }.toFloat()
-        return Audio(r, band(1f, 60, 120, 200), band(2f, 500, 1000, 2000), band(4f, 4000, 8000, 12000), beat)
+        return Audio(r, band(1f, 60, 120, 200), band(2f, 500, 1000, 2000), band(4f, 4000, 8000, 12000), beat, gain.norm(r, now))
     }
 
     // Amplitude of a single frequency in the block.
@@ -66,25 +87,25 @@ class SyncState {
 
 private const val QUIET = 0.004f // rms below this counts as silence
 
-// Colour (0..255) for one frame, before the user's brightness. dtMs since the previous frame; sens scales rms to 0..1.
-fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: Long, sens: Float): FloatArray {
+// Colour (0..255) for one frame; brightness is the strip's own setting. dtMs since the previous frame; trim scales the auto-gained level.
+fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: Long, trim: Float): FloatArray {
     val dt = dtMs / 1000f
     s.quiet = if (a.rms < QUIET) s.quiet + dt else 0f
     s.gain = if (s.quiet >= 2f) max(0f, s.gain - dt * 2) else 1f // fade out over 0.5 s after 2 s of silence; back at once with sound
-    val lvl = (a.rms * sens).coerceIn(0f, 1f)
+    val lvl = (a.level * trim).coerceIn(0f, 1f)
+    s.flash = max(0f, s.flash - dt / (0.12f + m.speed * 0.0028f)) // linear to fully dark: 120 ms at speed 0, 400 ms at 100
     if (m.reacts == Reacts.BEAT) {
         if (a.beat) { s.target += 1; s.flash = 1f }
     } else {
         s.target += dt * (0.3f + m.speed / 25f) * lvl
         s.flash = max(s.flash, lvl)
     }
-    s.flash *= exp(-dt / (0.5f - m.speed * 0.004f)) // 0.5 s decay at speed 0, 0.1 s at 100
     val ease = min(1f, dt * (1 + m.speed / 10f))
     s.phase += (s.target - s.phase) * ease
     val env = when (m.motion) {
-        Motion.STEP -> lvl
-        Motion.FLASH -> 0.1f + 0.9f * s.flash
-        Motion.DRIFT -> 0.25f + 0.75f * lvl
+        Motion.STEP -> 0.45f + 0.55f * lvl
+        Motion.FLASH -> s.flash
+        Motion.DRIFT -> 0.4f + 0.6f * lvl
     }
     val base = if (m.from == From.SPECTRUM) {
         val k = if (m.motion == Motion.DRIFT) ease else 1f

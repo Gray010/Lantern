@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = run
-        versionName = "3.0.$run"
+        versionName = "3.1.$run"
     }
 
     // shortcut: key + passwords committed (private repo, personal app); move to GitHub secrets if the repo ever goes public

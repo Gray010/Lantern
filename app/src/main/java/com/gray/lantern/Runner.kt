@@ -15,6 +15,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CompletableDeferred
@@ -41,11 +42,24 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
+    var live by mutableStateOf(LiveState()); private set // refreshed at most 10x/s by LiveTracker
+    var bright by mutableIntStateOf(store.bright); private set
+    var startedAt = 0L; private set // elapsedRealtime when the running mode began (Sunset progress)
+    var palette by mutableStateOf(store.syncPal); private set
+    private var palRgb = palette.map(::rgbOf)
     var syncMode by mutableStateOf(allSyncModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0])
     var powered by mutableStateOf(true); private set // what the strip is really doing, for the On/Off button
     var projReq: Pair<Int, Intent>? = null // projection result handed to the service
     private var proj = CompletableDeferred<MediaProjection?>()
     private var last = -1 // last colour sent, packed RGB; only send on change
+
+    init {
+        // runs for the activity and the tile alike; after a reconnect the strip may have lost colour and brightness
+        ble.onConnected = {
+            if (running == null) sendSaved()
+            else { last = -1; ble.send("b", Cmd.bright(store.bright)) }
+        }
+    }
 
     private fun rgbOf(hex: String) = AColor.parseColor(hex).let { floatArrayOf(AColor.red(it).toFloat(), AColor.green(it).toFloat(), AColor.blue(it).toFloat()) }
 
@@ -61,28 +75,42 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     fun setPower(on: Boolean) { powered = on; ble.send("p", if (on) Cmd.on() else Cmd.off()) }
 
+    fun setBright(v: Int) { bright = v; store.bright = v; ble.send("b", Cmd.bright(v)) }
+
+    fun setPalette(l: List<String>) { store.syncPal = l; palette = l; palRgb = l.map(::rgbOf) }
+
+    // Put the strip back to the user's saved static colour and brightness.
+    private fun sendSaved() {
+        last = -1
+        val c = rgbOf(store.color)
+        ble.send("c", Cmd.color(c[0].toInt(), c[1].toInt(), c[2].toInt()))
+        ble.send("b", Cmd.bright(store.bright))
+    }
+
     // Called by the service once it is foreground; null if the token was refused.
     fun attachProjection(mpm: MediaProjectionManager) {
         val r = projReq; projReq = null
         proj.complete(r?.let { runCatching { mpm.getMediaProjection(it.first, it.second) }.getOrNull() })
     }
 
-    private fun begin(name: String, bright: Int, body: suspend CoroutineScope.() -> Unit, io: Boolean = false) {
+    private fun begin(name: String, body: suspend CoroutineScope.() -> Unit, io: Boolean = false) {
         job?.cancel()
-        running = name; last = -1
+        running = name; last = -1; startedAt = SystemClock.elapsedRealtime()
         if (!powered) setPower(true)
-        ble.send("b", Cmd.bright(bright))
+        ble.send("b", Cmd.bright(store.bright))
         job = scope.launch(if (io) Dispatchers.IO else Dispatchers.Main, block = body)
         app.startForegroundService(Intent(app, LanternService::class.java)) // reads [running] for the service type
     }
 
-    fun stop() {
+    // restore = false when the mode already switched the strip off itself (Sunset end).
+    fun stop(restore: Boolean = true) {
         job?.cancel(); job = null
-        if (running != null) { running = null; app.stopService(Intent(app, LanternService::class.java)) }
+        if (running != null) {
+            running = null; live = LiveState()
+            app.stopService(Intent(app, LanternService::class.java))
+            if (restore) sendSaved()
+        }
     }
-
-    // Colour and brightness may have been reset by a reconnect.
-    fun onReconnect() { last = -1; ble.send("b", Cmd.bright(if (running == MIC) 100 else store.bright)) }
 
     fun startMode(name: String) {
         val w = when (name) {
@@ -92,10 +120,10 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             else -> null
         }
         val t0 = SystemClock.elapsedRealtime()
-        begin(name, store.bright, {
+        begin(name, {
             while (isActive) {
                 val c = frame(name, w, (SystemClock.elapsedRealtime() - t0) / 1000f)
-                if (c == null) { setPower(false); stop(); break }
+                if (c == null) { setPower(false); stop(false); break }
                 push(c)
                 delay(100)
             }
@@ -121,7 +149,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         val phone = data != null
         val pj = CompletableDeferred<MediaProjection?>().also { proj = it }
         projReq = data?.let { code to it }
-        begin(MIC, 100, {
+        begin(MIC, {
             val mp = if (phone) withTimeoutOrNull(5000) { pj.await() } else null
             if (phone && mp == null) { withContext(Dispatchers.Main) { ble.note("Phone audio not granted"); stop() }; return@begin }
             val cb = object : MediaProjection.Callback() { override fun onStop() { scope.launch { stop() } } } // required on API 34+
@@ -134,7 +162,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                 return@begin
             }
             val buf = ShortArray(1024) // samples are analysed and dropped, never stored
-            val an = Analyzer(rate); val st = SyncState()
+            val an = Analyzer(rate); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
             var beat = false; var lastSend = 0L
             rec.startRecording()
             try {
@@ -145,11 +173,14 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val now = SystemClock.elapsedRealtime()
                     val a = an.feed(buf, n, now)
                     beat = beat || a.beat
+                    if (a.beat) lt.beat(now)
                     if (now - lastSend < 50) continue
                     val dt = (now - lastSend).coerceAtMost(100); lastSend = now
-                    val c = syncFrame(syncMode, st, a.copy(beat = beat), store.fade.map(::rgbOf), dt, store.psens / 4f)
+                    val trim = trimOf(store.psens)
+                    val c = syncFrame(syncMode, st, a.copy(beat = beat), palRgb, dt, trim)
                     beat = false
-                    withContext(Dispatchers.Main) { push(scale(c, store.bright / 100f)) }
+                    val ls = lt.frame(now, a, packRgb(c), (a.level * trim).coerceIn(0f, 1f), st.quiet, an.gain.peak)
+                    withContext(Dispatchers.Main) { push(c); if (ls != null) live = ls }
                 }
             } finally {
                 rec.stop(); rec.release()

@@ -1,6 +1,7 @@
 package com.gray.lantern
 
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -32,5 +33,52 @@ class SyncModesTest {
         var c = FloatArray(3)
         repeat(20) { c = syncFrame(PRESETS[1], s, Audio(0.3f, 1f, 0.1f, 0.05f, false), pal, 50, 2f) }
         assertTrue(c[0] > c[1] && c[0] > c[2])
+    }
+
+    @Test fun autoGainFillsRangeForQuietAndLoudSources() {
+        val quietSrc = AutoGain(); val loudSrc = AutoGain()
+        var q = 0f; var l = 0f
+        for (i in 0 until 50) { q = quietSrc.norm(0.05f, i * 23L); l = loudSrc.norm(0.5f, i * 23L) }
+        assertEquals(1f, q, 0.01f) // peak follows the quiet source up
+        assertEquals(1f, l, 0.01f)
+        assertEquals(0.5f, quietSrc.norm(0.025f, 1200), 0.01f) // half the peak is half the range
+    }
+
+    @Test fun autoGainReleasesOverFiveSeconds() {
+        val g = AutoGain()
+        g.norm(0.5f, 0)
+        val soon = g.norm(0.05f, 100)
+        val later = g.norm(0.05f, 10_100)
+        assertTrue(soon < 0.11f) // just after a loud peak the quiet sound is small
+        assertTrue(later > 0.6f) // ten seconds later the peak has released
+    }
+
+    @Test fun autoGainFloorKeepsHissDown() = assertTrue(AutoGain().norm(0.002f, 0) < 0.11f)
+
+    @Test fun trimIsPlusMinusTwelveDb() {
+        assertEquals(1f, trimOf(50), 0.001f)
+        assertEquals(3.98f, trimOf(100), 0.02f)
+        assertEquals(0.25f, trimOf(0), 0.02f)
+    }
+
+    @Test fun flashPeaksAtOneAndDecaysToDark() {
+        val m = PRESETS[2]
+        val s = SyncState()
+        val hit = syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, true), pal, 50, 1f)
+        assertEquals(255f, hit.max(), 0.01f) // full on the beat
+        var c = hit
+        repeat(8) { c = syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) } // 400 ms
+        assertArrayEquals(floatArrayOf(0f, 0f, 0f), c, 0f)
+    }
+
+    @Test fun flashSpeedLengthensDecay() {
+        fun after(speed: Int): Float {
+            val s = SyncState()
+            val m = SyncMode("t", From.PALETTE, Reacts.BEAT, Motion.FLASH, speed)
+            syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, true), pal, 50, 1f)
+            return (1..3).map { syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) }.last().max()
+        }
+        assertEquals(0f, after(0), 0f) // 150 ms is past the 120 ms decay
+        assertTrue(after(100) > 100f) // 400 ms decay still lit
     }
 }

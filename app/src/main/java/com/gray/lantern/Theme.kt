@@ -1,0 +1,251 @@
+@file:OptIn(ExperimentalFoundationApi::class, ExperimentalTextApi::class)
+
+package com.gray.lantern
+
+import android.provider.Settings
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.ExperimentalTextApi
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+
+// "Liquid glass" palette. Dim text is Frost at 68%, about 7:1 on the void.
+val Cyan = Color(0xFF00F0FF)
+val Magenta = Color(0xFFFF00A8)
+val Void = Color(0xFF110B29)
+val Frost = Color(0xFFE2F1FF)
+val Indigo = Color(0xFF6366F1)
+val Dim = Frost.copy(alpha = 0.68f)
+val Edge = Frost.copy(alpha = 0.14f)
+val Fill = Frost.copy(alpha = 0.06f)
+
+private fun face(res: Int, vararg w: Int) =
+    FontFamily(w.map { Font(res, FontWeight(it), variationSettings = FontVariation.Settings(FontVariation.weight(it))) })
+
+val Outfit = face(R.font.outfit, 500, 600, 700)
+val Inter = face(R.font.inter, 400, 500, 600)
+val MonoFont = FontFamily.Monospace
+
+@Composable
+fun T(
+    s: String, size: Int = 14, color: Color = Frost, head: Boolean = false, bold: Boolean = false, mono: Boolean = false,
+    modifier: Modifier = Modifier, align: TextAlign? = null, maxLines: Int = Int.MAX_VALUE,
+) = Text(
+    s, modifier, color, fontSize = size.sp, textAlign = align, maxLines = maxLines,
+    fontFamily = if (mono) MonoFont else if (head) Outfit else Inter,
+    fontWeight = if (head || bold) FontWeight.SemiBold else FontWeight.Normal,
+)
+
+// Small caption above a group, e.g. "AUDIO".
+@Composable
+fun Cap(s: String, modifier: Modifier = Modifier) =
+    Text(s, modifier, Dim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.7.sp, fontFamily = Inter)
+
+// Animator scale 0 ("remove animations") turns every spring into a snap.
+val LocalReduced = staticCompositionLocalOf { false }
+
+@Composable
+fun reducedMotion(): Boolean {
+    val ctx = LocalContext.current
+    return remember { Settings.Global.getFloat(ctx.contentResolver, Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f }
+}
+
+// Critically damped, so state changes settle without bounce.
+@Composable
+fun <T> motion(): FiniteAnimationSpec<T> = if (LocalReduced.current) snap() else spring(1f, Spring.StiffnessMediumLow)
+
+@Composable
+fun Backdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
+    Box(
+        modifier.fillMaxSize().background(Void).drawBehind {
+            drawRect(Brush.radialGradient(listOf(Color(0xFF2A1C5C), Color.Transparent), Offset(size.width * 0.25f, 0f), size.width * 1.1f))
+        },
+    ) { content() }
+}
+
+fun Modifier.glass(r: Int = 22, edge: Color = Edge, glow: Color? = null, fill: Color = Fill): Modifier {
+    val shape = RoundedCornerShape(r.dp)
+    return (if (glow != null) shadow(16.dp, shape, ambientColor = glow, spotColor = glow) else shadow(10.dp, shape, ambientColor = Color.Black, spotColor = Color.Black))
+        .background(fill, shape).border(1.dp, edge, shape)
+}
+
+// Shrinks on pointer-down, springs back on release. The caller keeps the 48 dp minimum size.
+@Composable
+fun Modifier.press(onClick: () -> Unit, onLong: (() -> Unit)? = null, enabled: Boolean = true, role: Role = Role.Button): Modifier {
+    val src = remember { MutableInteractionSource() }
+    val down by src.collectIsPressedAsState()
+    val k by animateFloatAsState(if (down && enabled) 0.95f else 1f, motion())
+    return graphicsLayer { scaleX = k; scaleY = k }
+        .combinedClickable(src, null, enabled = enabled, role = role, onLongClick = onLong, onClick = onClick)
+}
+
+@Composable
+fun Glass(modifier: Modifier = Modifier, edge: Color = Edge, glow: Color? = null, content: @Composable ColumnScope.() -> Unit) =
+    Column(modifier.fillMaxWidth().glass(edge = edge, glow = glow).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+
+// Stroke icon from SVG path data on a 24 x 24 grid (the mocks' icons).
+@Composable
+fun Ico(path: String, size: Dp = 22.dp, tint: Color = Frost, desc: String? = null) {
+    val p = remember(path) { PathParser().parsePathString(path).toPath() }
+    Canvas(Modifier.size(size).then(if (desc != null) Modifier.semantics { contentDescription = desc } else Modifier)) {
+        scale(this.size.width / 24f, Offset.Zero) { drawPath(p, tint, style = Stroke(1.8f, cap = StrokeCap.Round, join = StrokeJoin.Round)) }
+    }
+}
+
+@Composable
+fun Pill(
+    label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
+    accent: Color = Cyan, enabled: Boolean = true, lead: Color? = null, onLong: (() -> Unit)? = null,
+) {
+    val shape = RoundedCornerShape(50)
+    Box(modifier.defaultMinSize(minHeight = 48.dp).alpha(if (enabled) 1f else 0.4f).press(onClick, onLong, enabled).padding(vertical = 6.dp), Alignment.Center) {
+        Row(
+            Modifier.defaultMinSize(minHeight = 36.dp).background(if (on) accent.copy(alpha = 0.18f) else Fill, shape)
+                .border(1.dp, if (on) accent else Edge, shape).padding(horizontal = 14.dp, vertical = 6.dp),
+            Alignment.CenterVertically, Arrangement.spacedBy(8.dp),
+        ) {
+            if (lead != null) Box(Modifier.size(20.dp).shadow(8.dp, CircleShape, ambientColor = lead, spotColor = lead).background(lead, CircleShape))
+            T(label, 13, bold = on, maxLines = 1)
+        }
+    }
+}
+
+// Round colour chip with a 48 dp touch target around it.
+@Composable
+fun Dot(c: Color, desc: String, onClick: () -> Unit, onLong: (() -> Unit)? = null, size: Int = 32) {
+    Box(Modifier.size(48.dp).press(onClick, onLong).semantics { contentDescription = desc }, Alignment.Center) {
+        Box(Modifier.size(size.dp).shadow(10.dp, CircleShape, ambientColor = c, spotColor = c).background(c, CircleShape).border(1.dp, Frost.copy(alpha = 0.3f), CircleShape))
+    }
+}
+
+@Composable
+fun AddDot(desc: String, enabled: Boolean = true, onClick: () -> Unit) {
+    Box(Modifier.size(48.dp).alpha(if (enabled) 1f else 0.4f).press(onClick, enabled = enabled).semantics { contentDescription = desc }, Alignment.Center) {
+        Box(Modifier.size(32.dp).border(1.dp, Frost.copy(alpha = 0.4f), CircleShape), Alignment.Center) { T("+", 16, Dim) }
+    }
+}
+
+@Composable
+fun Toggle(on: Boolean, desc: String, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
+    val x by animateFloatAsState(if (on) 1f else 0f, motion())
+    Box(
+        Modifier.size(56.dp, 48.dp).alpha(if (enabled) 1f else 0.4f)
+            .toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange).semantics { contentDescription = desc },
+        Alignment.Center,
+    ) {
+        Box(
+            Modifier.size(48.dp, 28.dp).background(if (on) Brush.horizontalGradient(listOf(Indigo, Cyan)) else Brush.horizontalGradient(listOf(Frost.copy(alpha = 0.18f), Frost.copy(alpha = 0.18f))), RoundedCornerShape(14.dp)),
+            Alignment.CenterStart,
+        ) { Box(Modifier.padding(start = (3f + 20f * x).dp).size(22.dp).background(Frost, CircleShape)) }
+    }
+}
+
+// Gradient track #6366F1 -> #00F0FF with a glowing white thumb. material3's Slider keeps drag and accessibility.
+@Composable
+fun GSlider(value: Float, range: ClosedFloatingPointRange<Float>, desc: String, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
+    Slider(
+        value, onChange, modifier.semantics { contentDescription = desc }, valueRange = range,
+        thumb = { Box(Modifier.size(24.dp).shadow(12.dp, CircleShape, ambientColor = Cyan, spotColor = Cyan).background(Frost, CircleShape)) },
+        track = { st ->
+            val f = ((st.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
+            Box(Modifier.fillMaxWidth().height(8.dp).background(Frost.copy(alpha = 0.12f), RoundedCornerShape(4.dp))) {
+                Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(Brush.horizontalGradient(listOf(Indigo, Cyan)), RoundedCornerShape(4.dp)))
+            }
+        },
+    )
+}
+
+// Label on the left, value on the right, slider underneath.
+@Composable
+fun Labeled(label: String, value: String, content: @Composable () -> Unit) {
+    Column {
+        Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween) { T(label, 14); T(value, 14, bold = true) }
+        content()
+    }
+}
+
+val TABS = listOf(
+    "Home" to "M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+    "Effects" to "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
+    "Music" to "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
+    "Lab" to "M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3",
+)
+
+// Floating pill bar.
+@Composable
+fun NavBar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
+    Row(modifier.fillMaxWidth().height(72.dp).glass(36, Frost.copy(alpha = 0.16f), fill = Frost.copy(alpha = 0.09f)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        TABS.forEachIndexed { i, (label, icon) ->
+            val on = i == tab
+            val shape = RoundedCornerShape(30.dp)
+            Column(
+                Modifier.weight(1f).fillMaxHeight().press({ onTab(i) }, role = Role.Tab)
+                    .background(if (on) Frost.copy(alpha = 0.14f) else Color.Transparent, shape)
+                    .border(1.dp, if (on) Frost.copy(alpha = 0.25f) else Color.Transparent, shape)
+                    .semantics { selected = on },
+                Arrangement.Center, Alignment.CenterHorizontally,
+            ) {
+                Ico(icon, tint = if (on) Frost else Dim)
+                T(label, 11, if (on) Frost else Dim, maxLines = 1)
+            }
+        }
+    }
+}

@@ -8,6 +8,7 @@ private val DEFAULT_PRESETS = listOf(
     "Candle" to "#ff7a1a", "Amber" to "#ffb347", "Dusk" to "#ff5e62",
     "Lavender" to "#9b7bff", "Warm white" to "#ffd6a0",
 )
+private val DEFAULT_SYNC_PAL = listOf("#FF0040", "#FF8A00", "#FFE600", "#3DFF6A", "#00F0FF", "#3A5BFF", "#B000FF", "#FF00A8")
 private val DEFAULT_FADE = listOf("#ff7a1a", "#ff3d5e", "#9b5cff", "#ffb347")
 
 class Store(private val p: SharedPreferences) {
@@ -30,6 +31,12 @@ class Store(private val p: SharedPreferences) {
             List(a.length()) { a.getString(it) }
         }.getOrDefault(DEFAULT_FADE)
         set(v) = p.edit().putString("fade", JSONArray(v).toString()).apply()
+    var syncPal: List<String> // palette for music sync, separate from the evening fade colours
+        get() = runCatching {
+            val a = JSONArray(p.getString("syncPal", null) ?: return DEFAULT_SYNC_PAL)
+            List(a.length()) { a.getString(it) }
+        }.getOrDefault(DEFAULT_SYNC_PAL)
+        set(v) = p.edit().putString("syncPal", JSONArray(v).toString()).apply()
     var presets: List<Pair<String, String>>
         get() = runCatching {
             val a = JSONArray(p.getString("presets", null) ?: return DEFAULT_PRESETS)

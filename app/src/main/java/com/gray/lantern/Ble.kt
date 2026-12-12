@@ -27,6 +27,13 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import java.time.LocalTime
 import java.util.UUID
+import kotlin.math.roundToInt
+
+// Numbers for the Music screen's live panel, refreshed once a second while connected.
+data class BleStats(
+    val perSec: Int = 0, val written: Int = 0, val failed: Int = 0, val delayMs: Int = 0,
+    val rssi: Int = 0, val reconnects: Int = 0, val lastHex: String = "",
+)
 
 // All GATT work runs on the main thread: callbacks are posted to [h], so the queue needs no locks.
 @SuppressLint("MissingPermission") // MainActivity asks for BLUETOOTH_CONNECT before connect()
@@ -51,6 +58,8 @@ class Ble(private val ctx: Context) {
     val log = mutableStateListOf<String>() // newest first
     var onConnected: () -> Unit = {}
 
+    var stats by mutableStateOf(BleStats()); private set
+
     // counters for the send-rate test
     var sent = 0; var ok = 0; var failed = 0; var latencySum = 0L
     fun resetStats() { sent = 0; ok = 0; failed = 0; latencySum = 0 }
@@ -59,6 +68,18 @@ class Ble(private val ctx: Context) {
     private var ch: BluetoothGattCharacteristic? = null
     private var wanted = false // user wants to stay connected
     private var retries = 0
+    // lifetime counters for [stats] (the send-rate test resets the ones above)
+    private var started = 0; private var startedMark = 0; private var okTotal = 0; private var failTotal = 0
+    private var delayEma = 0f; private var rssiDbm = 0; private var reconnects = 0; private var lastHex = ""; private var ticks = 0
+    private val tick = object : Runnable {
+        override fun run() {
+            if (!connected) return
+            stats = BleStats(started - startedMark, okTotal, failTotal, delayEma.roundToInt(), rssiDbm, reconnects, lastHex)
+            startedMark = started
+            if (++ticks % 2 == 0) gatt?.readRemoteRssi() // every 2 s
+            h.postDelayed(this, 1000)
+        }
+    }
 
     // write queue: one write in flight, latest value per key wins, one retry
     private val q = LinkedHashMap<String, ByteArray>()
@@ -103,7 +124,7 @@ class Ble(private val ctx: Context) {
         if (inFlight != null || descBusy || q.isEmpty() || ch == null) return
         val k = q.keys.first()
         val v = q.remove(k)!!
-        inFlight = v; tries = 0; sent++
+        inFlight = v; tries = 0; sent++; started++; lastHex = Cmd.hex(v)
         write(v)
     }
 
@@ -125,9 +146,14 @@ class Ble(private val ctx: Context) {
         h.removeCallbacks(timeout)
         val v = inFlight ?: return
         when {
-            success -> { ok++; latencySum += SystemClock.elapsedRealtime() - t0; note("→ ${Cmd.hex(v)}") }
+            success -> {
+                val d = SystemClock.elapsedRealtime() - t0
+                ok++; okTotal++; latencySum += d
+                delayEma = if (delayEma == 0f) d.toFloat() else delayEma * 0.9f + d * 0.1f
+                note("→ ${Cmd.hex(v)}")
+            }
             tries == 0 && ch != null -> { tries++; write(v); return }
-            else -> { failed++; note("✗ ${Cmd.hex(v)} ($why)") }
+            else -> { failed++; failTotal++; note("✗ ${Cmd.hex(v)} ($why)") }
         }
         inFlight = null
         pump()
@@ -177,7 +203,7 @@ class Ble(private val ctx: Context) {
                 }
                 reset()
                 if (wanted && retries < 5) {
-                    retries++
+                    retries++; reconnects++
                     state = "Lost connection, retry $retries/5…"
                     h.postDelayed({ if (wanted) open(g.device) }, 1000L * retries)
                 } else {
@@ -200,11 +226,16 @@ class Ble(private val ctx: Context) {
                 note("Connected. FFF3: ${props(c.properties)}")
                 onConnected()
                 pump()
+                h.removeCallbacks(tick); h.post(tick)
             }
         }
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
             h.post { if (g == gatt) finish(status == BluetoothGatt.GATT_SUCCESS, "status $status") }
+        }
+
+        override fun onReadRemoteRssi(g: BluetoothGatt, rssi: Int, status: Int) {
+            h.post { if (g == gatt && status == BluetoothGatt.GATT_SUCCESS) rssiDbm = rssi }
         }
 
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
