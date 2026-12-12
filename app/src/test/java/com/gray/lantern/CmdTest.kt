@@ -26,6 +26,12 @@ class CmdTest {
         eq("7E040632FFFFFF00EF", Cmd.sens(0x32))
     }
 
+    @Test fun colorFormats() {
+        eq("7E070503FFFC0D10EF", Cmd.colorFmt(0x07, 0x10, 0xFF, 0xFC, 0x0D))
+        eq("7E070503FF00FF20EF", Cmd.colorFmt(0x07, 0x20, 0xFF, 0x00, 0xFF))
+        eq("7E0005030000FF00EF", Cmd.colorFmt(0x00, 0x00, 0, 0, 255))
+    }
+
     @Test fun clampsOutOfRange() {
         eq("7E00016400000000EF", Cmd.bright(250))
         eq("7E000503FF000000EF", Cmd.color(999, -5, 0))

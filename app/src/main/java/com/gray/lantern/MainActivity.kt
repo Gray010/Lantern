@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -30,6 +31,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -217,12 +221,113 @@ private fun LanternTab(ble: Ble, store: Store, connect: () -> Unit) {
     Section("Log") { ble.log.take(8).forEach { Mono(it) } }
 }
 
+private val LAB_MIXES = listOf(
+    "Red" to 0xFF0000, "Green" to 0x00FF00, "Blue" to 0x0000FF, "White" to 0xFFFFFF,
+    "Yellow" to 0xFFFF00, "Orange" to 0xFF8000, "Pink" to 0xFF8080, "Cyan" to 0x00FFFF,
+)
+
+@Composable
+private fun ColourLab(ble: Ble) {
+    var b1 by remember { mutableIntStateOf(0x07) }
+    var b7 by remember { mutableIntStateOf(0x10) }
+    var shown by remember { mutableStateOf<Color?>(null) }
+    var shownText by remember { mutableStateOf("Nothing sent yet") }
+    var key by remember { mutableStateOf<String?>(null) } // "fmt XX/YY NAME RRGGBB" of the last send
+
+    fun lab(f1: Int, f7: Int, name: String, r: Int, g: Int, b: Int) {
+        val rgb = "%02X%02X%02X".format(r, g, b)
+        val fmt = "%02X/%02X".format(f1, f7)
+        ble.send("lab", Cmd.colorFmt(f1, f7, r, g, b))
+        key = "fmt $fmt $name $rgb"
+        ble.note("LAB sent $key")
+        shown = Color(r, g, b)
+        shownText = "Sent: $name $rgb · format $fmt"
+    }
+
+    @Composable
+    fun PinRow(label: String, f1: Int, f7: Int) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(label, color = TEXT, fontSize = 13.sp, modifier = Modifier.weight(1.3f))
+            listOf(Triple("Red", 255, 0) to Color.Red, Triple("Green", 0, 255) to Color.Green, Triple("Blue", 0, 0) to Color.Blue)
+                .forEach { (t, c) ->
+                    val (name, r, g) = t
+                    val bl = if (name == "Blue") 255 else 0
+                    Button(
+                        onClick = { lab(f1, f7, name, r, g, bl) },
+                        modifier = Modifier.weight(1f),
+                        contentPadding = PaddingValues(horizontal = 2.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = c, contentColor = if (name == "Blue") Color.White else Color.Black),
+                    ) { Text(name, fontSize = 12.sp, maxLines = 1) }
+                }
+        }
+    }
+
+    @Composable
+    fun Chips(options: List<Int>, selected: Int, pick: (Int) -> Unit) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            options.forEach { o -> FilterChip(selected = o == selected, onClick = { pick(o) }, label = { Text("%02X".format(o)) }) }
+        }
+    }
+
+    Section("0 Colour lab") {
+        Dim("Find the correct colour format. Do step 1 first: if any pin is wrong, stop and copy the log.")
+        val shape = RoundedCornerShape(16.dp)
+        Box(Modifier.fillMaxWidth().height(90.dp).clip(shape).border(1.dp, LINE, shape).background(shown ?: CARD))
+        Text(shownText, color = DIM, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(enabled = key != null, onClick = { ble.note("LAB $key: match") }) { Text("Match") }
+            OutlinedButton(enabled = key != null, onClick = { ble.note("LAB $key: off") }) { Text("Off") }
+        }
+
+        Text("Step 1 Pin check", color = TEXT)
+        PinRow("Old 00/00", 0x00, 0x00)
+        PinRow("Magic Lantern 07/10", 0x07, 0x10)
+
+        Text("Step 2 Format", color = TEXT)
+        Dim("Byte 1")
+        Chips(listOf(0x00, 0x07), b1) { b1 = it }
+        Dim("Byte 7")
+        Chips(listOf(0x00, 0x10, 0x20), b7) { b7 = it }
+        Text("Format: %02X/%02X".format(b1, b7), color = TEXT)
+
+        Text("Step 3 Mixes", color = TEXT)
+        LAB_MIXES.chunked(4).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                row.forEach { (name, rgb) ->
+                    val r = rgb shr 16 and 0xFF; val g = rgb shr 8 and 0xFF; val b = rgb and 0xFF
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(
+                            Modifier.size(52.dp).clip(CircleShape).background(Color(r, g, b))
+                                .semantics { contentDescription = name }
+                                .clickable { lab(b1, b7, name, r, g, b) },
+                        )
+                        Dim(name)
+                    }
+                }
+            }
+        }
+
+        Text("Step 4 Red ramp", color = TEXT)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(0x20, 0x40, 0x80, 0xC0, 0xFF).forEach { v ->
+                OutlinedButton(
+                    onClick = { lab(b1, b7, "Red ramp %02X".format(v), v, 0, 0) },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                ) { Text("%02X".format(v), fontSize = 12.sp) }
+            }
+        }
+    }
+}
+
 @Composable
 private fun TestsTab(ble: Ble, store: Store) {
     val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
 
     Text("Experiments for the next build. Run them, then tap Copy log and paste it to Claude.", color = DIM)
+
+    ColourLab(ble)
 
     Section("1 What the controller offers") {
         Dim("Why: lists every characteristic and whether FFF3 takes write with/without response; finds any channel that reports state back.")
@@ -271,7 +376,7 @@ private fun TestsTab(ble: Ble, store: Store) {
 
     var fx by remember { mutableIntStateOf(store.fx) }
     var fspeed by remember { mutableIntStateOf(store.fspeed) }
-    fun step(d: Int) { fx = (fx + d).coerceIn(0, 255); store.fx = fx }
+    fun step(d: Int) { fx = (fx + d).coerceIn(0, 255); store.fx = fx; ble.send("e", Cmd.effect(fx)) }
     val fxName = "Effect $fx (0x${"%02X".format(fx)})"
     Section("4 Built-in effects") {
         Dim("Why: maps effect numbers 0–255 (command from the capture; 39–41 = Water 1–3, 144 unconfirmed).")
@@ -279,9 +384,7 @@ private fun TestsTab(ble: Ble, store: Store) {
             OutlinedButton(onClick = { step(-1) }) { Text("◀") }
             Text("$fx (0x${"%02X".format(fx)})", color = TEXT, fontSize = 18.sp)
             OutlinedButton(onClick = { step(1) }) { Text("▶") }
-            Button(onClick = {
-                ble.send("e", Cmd.effect(fx)); ble.send("sp", Cmd.speed(fspeed))
-            }) { Text("Play") }
+            Button(onClick = { ble.send("e", Cmd.effect(fx)) }) { Text("Play") }
         }
         Text("Speed $fspeed", color = DIM)
         Slider(fspeed.toFloat(), {
@@ -320,7 +423,17 @@ private fun TestsTab(ble: Ble, store: Store) {
     }
 
     var raw by remember { mutableStateOf("") }
+    val known = listOf(
+        "On" to Cmd.on(), "Off" to Cmd.off(),
+        "Red (old)" to Cmd.color(255, 0, 0), "Green (old)" to Cmd.color(0, 255, 0), "Blue (old)" to Cmd.color(0, 0, 255),
+        "Red (ML 07/10)" to Cmd.colorFmt(7, 0x10, 255, 0, 0), "Brightness 50" to Cmd.bright(50),
+        "Effect 39 Water 1" to Cmd.effect(39), "Speed 50" to Cmd.speed(50),
+        "Controller mic on" to Cmd.mic(true), "Controller mic off" to Cmd.mic(false),
+        "Mic effect 0x80" to Cmd.micFx(0x80), "Mic sensitivity 50" to Cmd.sens(50),
+    )
     Section("6 Raw hex") {
+        Dim("Tap to fill (does not send):")
+        Column { known.forEach { (n, b) -> TextButton(onClick = { raw = Cmd.hex(b) }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 0.dp)) { Text(n, fontSize = 13.sp) } } }
         OutlinedTextField(raw, { raw = it }, Modifier.fillMaxWidth(), singleLine = true, label = { Text("7E 00 ... EF") })
         Button(onClick = {
             val b = Cmd.parseHex(raw)
