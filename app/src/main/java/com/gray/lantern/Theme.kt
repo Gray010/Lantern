@@ -1,4 +1,4 @@
-@file:OptIn(ExperimentalFoundationApi::class, ExperimentalTextApi::class)
+@file:OptIn(ExperimentalFoundationApi::class, ExperimentalTextApi::class, ExperimentalMaterial3Api::class)
 
 package com.gray.lantern
 
@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -160,7 +161,7 @@ fun Pill(
         Row(
             Modifier.defaultMinSize(minHeight = 36.dp).background(if (on) accent.copy(alpha = 0.18f) else Fill, shape)
                 .border(1.dp, if (on) accent else Edge, shape).padding(horizontal = 14.dp, vertical = 6.dp),
-            Alignment.CenterVertically, Arrangement.spacedBy(8.dp),
+            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
             if (lead != null) Box(Modifier.size(20.dp).shadow(8.dp, CircleShape, ambientColor = lead, spotColor = lead).background(lead, CircleShape))
             T(label, 13, bold = on, maxLines = 1)

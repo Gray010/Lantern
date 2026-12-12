@@ -89,7 +89,7 @@ private fun ColorRing(hue: Float, sat: Float, hex: String, name: String, onPick:
             drawCircle(Brush.sweepGradient(HUES, c), r, c, 1f, Stroke(thickPx))
             drawCircle(Brush.radialGradient(listOf(Color(0xFF1B1340), Color(0xFF0D0824)), c, inner), inner, c)
         }
-        Column(Modifier.offset(y = (-4).dp), Alignment.CenterHorizontally, Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.offset(y = (-4).dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             Box(Modifier.size(92.dp).shadow(28.dp, CircleShape, ambientColor = col, spotColor = col).background(col, CircleShape))
             T(name, 18, head = true, modifier = Modifier.padding(top = 8.dp))
             val c = AColor.parseColor(hex)
