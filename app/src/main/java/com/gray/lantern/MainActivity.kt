@@ -234,13 +234,14 @@ private fun ColourLab(ble: Ble) {
     var shownText by remember { mutableStateOf("Nothing sent yet") }
     var key by remember { mutableStateOf<String?>(null) } // "fmt XX/YY NAME RRGGBB" of the last send
 
-    fun lab(f1: Int, f7: Int, name: String, r: Int, g: Int, b: Int) {
+    // raw: r/g/b are the slot bytes, not a colour, so no preview.
+    fun lab(f1: Int, f7: Int, name: String, r: Int, g: Int, b: Int, raw: Boolean = false) {
         val rgb = "%02X%02X%02X".format(r, g, b)
         val fmt = "%02X/%02X".format(f1, f7)
-        ble.send("lab", Cmd.colorFmt(f1, f7, r, g, b))
+        ble.send("lab", if (raw) Cmd.rawFmt(f1, f7, r, g, b) else Cmd.colorFmt(f1, f7, r, g, b))
         key = "fmt $fmt $name $rgb"
         ble.note("LAB sent $key")
-        shown = Color(r, g, b)
+        shown = if (raw) null else Color(r, g, b)
         shownText = "Sent: $name $rgb · format $fmt"
     }
 
@@ -248,17 +249,13 @@ private fun ColourLab(ble: Ble) {
     fun PinRow(label: String, f1: Int, f7: Int) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(label, color = TEXT, fontSize = 13.sp, modifier = Modifier.weight(1.3f))
-            listOf(Triple("Red", 255, 0) to Color.Red, Triple("Green", 0, 255) to Color.Green, Triple("Blue", 0, 0) to Color.Blue)
-                .forEach { (t, c) ->
-                    val (name, r, g) = t
-                    val bl = if (name == "Blue") 255 else 0
-                    Button(
-                        onClick = { lab(f1, f7, name, r, g, bl) },
-                        modifier = Modifier.weight(1f),
-                        contentPadding = PaddingValues(horizontal = 2.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = c, contentColor = if (name == "Blue") Color.White else Color.Black),
-                    ) { Text(name, fontSize = 12.sp, maxLines = 1) }
-                }
+            listOf("Slot R" to 0xFF0000, "Slot G" to 0x00FF00, "Slot B" to 0x0000FF).forEach { (name, rgb) ->
+                Button(
+                    onClick = { lab(f1, f7, name, rgb shr 16 and 0xFF, rgb shr 8 and 0xFF, rgb and 0xFF, raw = true) },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 2.dp),
+                ) { Text(name, fontSize = 12.sp, maxLines = 1) }
+            }
         }
     }
 
@@ -425,7 +422,7 @@ private fun TestsTab(ble: Ble, store: Store) {
     var raw by remember { mutableStateOf("") }
     val known = listOf(
         "On" to Cmd.on(), "Off" to Cmd.off(),
-        "Red (old)" to Cmd.color(255, 0, 0), "Green (old)" to Cmd.color(0, 255, 0), "Blue (old)" to Cmd.color(0, 0, 255),
+        "Red" to Cmd.color(255, 0, 0), "Green" to Cmd.color(0, 255, 0), "Blue" to Cmd.color(0, 0, 255),
         "Red (ML 07/10)" to Cmd.colorFmt(7, 0x10, 255, 0, 0), "Brightness 50" to Cmd.bright(50),
         "Effect 39 Water 1" to Cmd.effect(39), "Speed 50" to Cmd.speed(50),
         "Controller mic on" to Cmd.mic(true), "Controller mic off" to Cmd.mic(false),

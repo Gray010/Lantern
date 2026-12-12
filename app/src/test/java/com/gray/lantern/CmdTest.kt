@@ -8,9 +8,13 @@ import org.junit.Test
 class CmdTest {
     private fun eq(expected: String, b: ByteArray) = assertEquals(expected, Cmd.hex(b))
 
-    @Test fun handTested() {
-        eq("7E000503FF000000EF", Cmd.color(255, 0, 0))
-        eq("7E0005030000FF00EF", Cmd.color(0, 0, 255))
+    @Test fun pinRemap() {
+        eq("7E0005030000FF00EF", Cmd.color(255, 0, 0))
+        eq("7E000503FF000000EF", Cmd.color(0, 255, 0))
+        eq("7E00050300FF0000EF", Cmd.color(0, 0, 255))
+    }
+
+    @Test fun onOffBright() {
         eq("7E00013200000000EF", Cmd.bright(50))
         eq("7E0404F00001FF00EF", Cmd.on())
         eq("7E0404000000FF00EF", Cmd.off())
@@ -27,14 +31,14 @@ class CmdTest {
     }
 
     @Test fun colorFormats() {
-        eq("7E070503FFFC0D10EF", Cmd.colorFmt(0x07, 0x10, 0xFF, 0xFC, 0x0D))
-        eq("7E070503FF00FF20EF", Cmd.colorFmt(0x07, 0x20, 0xFF, 0x00, 0xFF))
-        eq("7E0005030000FF00EF", Cmd.colorFmt(0x00, 0x00, 0, 0, 255))
+        eq("7E070503FFFC0D10EF", Cmd.rawFmt(0x07, 0x10, 0xFF, 0xFC, 0x0D))
+        eq("7E070503FF00FF20EF", Cmd.rawFmt(0x07, 0x20, 0xFF, 0x00, 0xFF))
+        eq("7E07050322331110EF", Cmd.colorFmt(0x07, 0x10, 0x11, 0x22, 0x33))
     }
 
     @Test fun clampsOutOfRange() {
         eq("7E00016400000000EF", Cmd.bright(250))
-        eq("7E000503FF000000EF", Cmd.color(999, -5, 0))
+        eq("7E0005030000FF00EF", Cmd.color(999, -5, 0))
     }
 
     @Test fun parseHex() {
