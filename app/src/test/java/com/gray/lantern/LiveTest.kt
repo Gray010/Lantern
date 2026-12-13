@@ -13,6 +13,15 @@ class LiveTest {
         assertEquals(0, bpmOf(listOf(0L, 100, 200, 300, 400))) // faster than 220 BPM is noise
     }
 
+    @Test fun pulseTempoReplacesBeatGapBpm() {
+        val t = LiveTracker("test")
+        assertEquals(0, t.bpm())
+        t.frame(0, Audio(0.1f, 0f, 0f, 0f, false, tempo = 127.6f), 0, 0.5f, 0f, 0.1f)
+        assertEquals(128, t.bpm())
+        t.frame(20, Audio(0.1f, 0f, 0f, 0f, false), 0, 0.5f, 0f, 0.1f) // tempo lost: back to the beat-gap fallback
+        assertEquals(0, t.bpm())
+    }
+
     @Test fun fakeSourceBeatsTwiceASecond() {
         var beats = 0
         for (ms in 50L..4000L step 50) if (fakeAudio(ms, ms - 50).beat) beats++

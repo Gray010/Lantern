@@ -116,7 +116,7 @@ private fun ModePreview(mode: SyncMode, pal: List<FloatArray>, modifier: Modifie
         val st = SyncState(); val buf = ArrayDeque<Int>(); var t = 0L
         while (true) {
             val prev = t; t += 60
-            buf.addLast(packRgb(syncFrame(mode, st, fakeAudio(t, prev), pal, 60, 1f)))
+            buf.addLast(packRgb(scale(syncFrame(mode, st, fakeAudio(t, prev), pal, 60, 1f), st.env)))
             if (buf.size > 32) buf.removeFirst()
             cols = buf.toList()
             if (reduced) { if (t >= 32 * 60) break } else delay(60) // reduced motion: show one filled strip, no animation
@@ -306,6 +306,11 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
         Labeled("Sensitivity trim", "%+.0f dB".format((psens - 50) / 50f * 12f)) {
             GSlider(psens.toFloat(), 1f..100f, "Sensitivity trim") { psens = it.toInt(); store.psens = psens }
         }
+        var lightMs by remember { mutableIntStateOf(store.syncDelayMs) }
+        Labeled("Light delay", "%+d ms".format(lightMs)) {
+            GSlider(lightMs.toFloat(), -300f..300f, "Light delay") { lightMs = (it / 10f).toInt() * 10; store.syncDelayMs = lightMs }
+        }
+        T("Raise it for Bluetooth speakers (about +150 to +300), lower it if the light comes late.", 11, Dim)
         T("Audio is analysed live and never saved.", 11, Dim)
     }
     editing?.let { i ->

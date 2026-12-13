@@ -54,6 +54,19 @@ class SmartTest {
         assertEquals("Pulse", AutoPicker("Pulse").pick(118, 0.62f, 0.55f, 0.1f))
     }
 
+    @Test fun autoHoldsPresetForSixteenSecondsThenNeedsABigChange() {
+        val p = AutoPicker("Pulse")
+        assertEquals("Smooth flow", p.pick(70, 0.2f, 0.3f, 0.1f, 0))
+        assertEquals("Smooth flow", p.pick(140, 0.9f, 0.4f, 0.15f, 15_000)) // clearly different music, but held
+        assertEquals("Beat flash", p.pick(140, 0.9f, 0.4f, 0.15f, 16_000))
+    }
+
+    @Test fun autoIgnoresSmallDriftEvenAfterTheHold() {
+        val p = AutoPicker("Pulse")
+        p.pick(100, 0.5f, 0.5f, 0.2f, 0) // first look: remembers tempo and energy
+        assertEquals("Pulse", p.pick(100, 0.5f, 0.2f, 0.35f, 30_000)) // Spectrum scores higher, but tempo and energy did not move
+    }
+
     @Test fun hsvRoundTrip() {
         assertEquals(0xFF0000, hsvToRgb(0f, 1f, 1f))
         assertEquals(0x00FF00, hsvToRgb(120f, 1f, 1f))

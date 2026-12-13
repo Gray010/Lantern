@@ -12,11 +12,11 @@ class SyncModesTest {
     @Test fun silenceFadesToDarkAfterTwoSeconds() {
         val m = SyncMode("t", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 50)
         val s = SyncState()
-        fun run(frames: Int) = (1..frames).map { syncFrame(m, s, quiet, pal, 50, 1f) }.last()
-        assertTrue(run(20).max() > 0f) // 1 s: still lit (drift keeps a floor)
-        assertArrayEquals(floatArrayOf(0f, 0f, 0f), run(40), 0f) // 3 s
-        val back = syncFrame(m, s, Audio(0.3f, 0f, 0f, 0f, false), pal, 50, 1f)
-        assertTrue(back.max() > 0f) // sound resumes at once
+        fun run(frames: Int): Float { repeat(frames) { syncFrame(m, s, quiet, pal, 50, 1f) }; return s.env }
+        assertTrue(run(20) > 0f) // 1 s: still lit (drift keeps a floor)
+        assertEquals(0f, run(40), 0f) // 3 s: the strip brightness goes to 0
+        syncFrame(m, s, Audio(0.3f, 0f, 0f, 0f, false), pal, 50, 1f)
+        assertTrue(s.env > 0f) // sound resumes at once
     }
 
     @Test fun beatAdvancesPaletteInStep() {
@@ -65,20 +65,42 @@ class SyncModesTest {
         val m = PRESETS[2]
         val s = SyncState()
         val hit = syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, true), pal, 50, 1f)
-        assertEquals(255f, hit.max(), 0.01f) // full on the beat
-        var c = hit
-        repeat(8) { c = syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) } // 400 ms
-        assertArrayEquals(floatArrayOf(0f, 0f, 0f), c, 0f)
+        assertEquals(255f, hit.max(), 0.01f) // the hue itself is never dimmed
+        assertEquals(1f, s.env, 0.01f) // full brightness on the beat
+        repeat(8) { syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) } // 400 ms
+        assertEquals(0f, s.env, 0f)
     }
 
     @Test fun flashSpeedLengthensDecay() {
-        fun after(speed: Int): Float {
+        fun after(speed: Int): Float { // brightness pulse left after 150 ms
             val s = SyncState()
             val m = SyncMode("t", From.PALETTE, Reacts.BEAT, Motion.FLASH, speed)
             syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, true), pal, 50, 1f)
-            return (1..3).map { syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) }.last().max()
+            repeat(3) { syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) }
+            return s.env
         }
         assertEquals(0f, after(0), 0f) // 150 ms is past the 120 ms decay
-        assertTrue(after(100) > 100f) // 400 ms decay still lit
+        assertTrue(after(100) > 0.4f) // 400 ms decay still lit
+    }
+
+    @Test fun hueStaysPureWhilePulsing() {
+        val s = SyncState()
+        val soft = syncFrame(PRESETS[0], s, Audio(0.1f, 0f, 0f, 0f, false, 0.2f), pal, 50, 1f)
+        val envSoft = s.env
+        val loud = syncFrame(PRESETS[0], s, Audio(0.5f, 0f, 0f, 0f, false, 1f), pal, 50, 1f)
+        assertArrayEquals(soft, loud, 0f)
+        assertTrue(s.env > envSoft)
+    }
+
+    @Test fun delaySliderMapsToLookaheadFrames() {
+        assertEquals(0, lookFrames(0))
+        assertEquals(-13, lookFrames(150)) // light later = beat reported later
+        assertEquals(26, lookFrames(-300))
+    }
+
+    @Test fun expFilterRisesFastFallsSlowly() {
+        val f = ExpFilter(0.1f, 0.9f)
+        assertEquals(0.9f, f.update(1f), 1e-6f)
+        assertEquals(0.81f, f.update(0f), 1e-6f)
     }
 }

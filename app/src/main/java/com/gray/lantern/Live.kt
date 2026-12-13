@@ -14,7 +14,7 @@ data class LiveState(
     val src: String = "", val fps: Int = 0, val beats: Int = 0,
 )
 
-// BPM from the median gap between recent beats; 0 until 4 beats are seen. Gaps outside 40..220 BPM are ignored.
+// Fallback BPM (until the PLP tempo is locked) from the median gap between recent beats; 0 until 4 beats are seen. Gaps outside 40..220 BPM are ignored.
 fun bpmOf(beats: List<Long>): Int {
     val gaps = beats.zipWithNext { a, b -> b - a }.filter { it in 270..1500 }.sorted()
     return if (gaps.size < 3) 0 else (60000.0 / gaps[gaps.size / 2]).roundToInt()
@@ -33,8 +33,9 @@ class LiveTracker(private val src: String) {
     private var frames = 0
     private var fps = 0
     private var fpsT = 0L
+    private var tempo = 0f // PLP tempo once locked
 
-    fun bpm() = bpmOf(beatTimes.toList())
+    fun bpm() = if (tempo > 0f) tempo.roundToInt() else bpmOf(beatTimes.toList())
 
     fun beat(now: Long) {
         beats++; lastBeat = now
@@ -43,13 +44,13 @@ class LiveTracker(private val src: String) {
     }
 
     fun frame(now: Long, a: Audio, rgb: Int, lvl: Float, quiet: Float, peak: Float): LiveState? {
-        frames++
+        frames++; tempo = a.tempo
         if (now - fpsT >= 1000) { fps = frames; frames = 0; fpsT = now }
         if (now - lastHist >= 250) { lastHist = now; hist.addLast(rgb); while (hist.size > 40) hist.removeFirst() }
         if (now - lastPub < 100) return null
         lastPub = now
         return LiveState(
-            rgb, lvl, now - lastBeat < 150, bpmOf(beatTimes.toList()), hist.toList(),
+            rgb, lvl, now - lastBeat < 150, bpm(), hist.toList(),
             20f * log10(max(a.rms, 1e-5f)), a.bass, a.mid, a.treble,
             1f / peak, peak, quiet, src, fps, beats,
         )

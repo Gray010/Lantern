@@ -24,6 +24,7 @@ class Store(private val p: SharedPreferences) {
     var csens: Int get() = p.getInt("csens", 50); set(v) = p.edit().putInt("csens", v).apply()
     var mspeed: Int get() = p.getInt("mspeed", 40); set(v) = p.edit().putInt("mspeed", v).apply()
     var psens: Int get() = p.getInt("psens", 60); set(v) = p.edit().putInt("psens", v).apply()
+    var syncDelayMs: Int get() = p.getInt("syncDelayMs", 0); set(v) = p.edit().putInt("syncDelayMs", v).apply() // -300..300, + = light later
     var sunsetMin: Int get() = p.getInt("sunsetMin", 20); set(v) = p.edit().putInt("sunsetMin", v).apply()
     var source: String // "mic", "phone" or "screen"; v3.1 stored a phoneAudio boolean
         get() = p.getString("source", null) ?: if (p.getBoolean("phoneAudio", true)) "phone" else "mic"

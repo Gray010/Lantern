@@ -53,14 +53,25 @@ fun autoScores(bpm: Int, energy: Float, bass: Float, treble: Float): Map<String,
     )
 }
 
-// Switches only when another preset beats the current one by a clear margin, so Auto does not flap.
+// Switches only when another preset beats the current one by a clear margin, the music itself changed a lot (tempo
+// or energy since the last switch) and the current preset has run for at least 16 s, so Auto does not flap.
 class AutoPicker(var current: String = "Pulse") {
-    fun pick(bpm: Int, energy: Float, bass: Float, treble: Float): String {
+    private var changedAt = -HOLD
+    private var refBpm = 0
+    private var refEnergy = -1f
+
+    fun pick(bpm: Int, energy: Float, bass: Float, treble: Float, nowMs: Long = 0): String {
+        if (nowMs - changedAt < HOLD) return current
+        val big = refEnergy < 0 || abs(energy - refEnergy) >= 0.25f || (bpm > 0 && refBpm > 0 && abs(bpm - refBpm) >= 15)
         val s = autoScores(bpm, energy, bass, treble)
         val best = s.maxBy { it.value }
-        if (best.key != current && best.value > (s[current] ?: 0f) + 0.15f) current = best.key
+        if (big && best.key != current && best.value > (s[current] ?: 0f) + 0.15f) {
+            current = best.key; changedAt = nowMs; refBpm = bpm; refEnergy = energy
+        } else if (refEnergy < 0) { refBpm = bpm; refEnergy = energy } // first look: remember what the music was like
         return current
     }
+
+    private companion object { const val HOLD = 16_000L }
 }
 
 // hue 0..360, s and v 0..1
