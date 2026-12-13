@@ -74,14 +74,21 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     private fun rgbOf(hex: String) = AColor.parseColor(hex).let { floatArrayOf(AColor.red(it).toFloat(), AColor.green(it).toFloat(), AColor.blue(it).toFloat()) }
 
+    private var holdUntil = 0L
+
+    // A manual tap owns the strip for ~1 s: mode and sync frames wait so they cannot overwrite it.
+    fun tap() { holdUntil = SystemClock.elapsedRealtime() + 1000; last = -1 }
+    fun held() = SystemClock.elapsedRealtime() < holdUntil
+
     private fun push(c: FloatArray) {
+        if (held()) return
         val r = c[0].roundToInt().coerceIn(0, 255)
         val g = c[1].roundToInt().coerceIn(0, 255)
         val b = c[2].roundToInt().coerceIn(0, 255)
         val k = r shl 16 or (g shl 8) or b
         if (k == last) return
         last = k
-        ble.send("c", Cmd.color(r, g, b))
+        ble.send("c", fixedColor(r, g, b))
     }
 
     fun setPower(on: Boolean) {
@@ -91,7 +98,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     fun connectAndPowerOn() { pendingOn = true; ble.connect() }
 
-    fun changeBright(v: Int) { bright = v; store.bright = v; ble.send("b", Cmd.bright(v)) }
+    // save = false while a slider/pad is still being dragged; the final call saves.
+    fun changeBright(v: Int, save: Boolean = true) { tap(); bright = v; if (save) store.bright = v; ble.send("b", Cmd.bright(v)) }
 
     fun changePalette(l: List<String>) { store.syncPal = l; palette = l; refreshPal() }
 
@@ -121,7 +129,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     private fun sendSaved() {
         last = -1
         val c = rgbOf(store.color)
-        ble.send("c", Cmd.color(c[0].toInt(), c[1].toInt(), c[2].toInt()))
+        ble.send("c", fixedColor(c[0].toInt(), c[1].toInt(), c[2].toInt()))
         ble.send("b", Cmd.bright(store.bright))
     }
 

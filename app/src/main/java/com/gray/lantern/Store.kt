@@ -16,6 +16,9 @@ data class Scene(val name: String, val color: String, val bright: Int, val mode:
 class Store(private val p: SharedPreferences) {
     var color: String get() = p.getString("color", null) ?: "#ff8a3d"; set(v) = p.edit().putString("color", v).apply()
     var bright: Int get() = p.getInt("bright", 60); set(v) = p.edit().putInt("bright", v).apply()
+    var fix: FloatArray // Match wizard correction table, see ColorFix
+        get() = ColorFix.parse(p.getString("fix", null))
+        set(v) { ColorFix.table = v; p.edit().putString("fix", v.joinToString(",")).apply() }
     var fx: Int get() = p.getInt("fx", 39); set(v) = p.edit().putInt("fx", v).apply()
     var fspeed: Int get() = p.getInt("fspeed", 50); set(v) = p.edit().putInt("fspeed", v).apply()
     var csens: Int get() = p.getInt("csens", 50); set(v) = p.edit().putInt("csens", v).apply()
@@ -53,4 +56,6 @@ class Store(private val p: SharedPreferences) {
             List(a.length()) { a.getJSONObject(it).let { o -> o.getString("n") to o.getString("c") } }
         }.getOrDefault(DEFAULT_PRESETS)
         set(v) = p.edit().putString("presets", JSONArray(v.map { JSONObject().put("n", it.first).put("c", it.second) }).toString()).apply()
+
+    init { ColorFix.table = fix }
 }

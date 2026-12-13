@@ -29,6 +29,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -40,12 +41,14 @@ import androidx.compose.ui.unit.dp
 class Ui(
     val connect: () -> Unit, val startMode: (String) -> Unit, val startSync: () -> Unit,
     val pickPhoto: () -> Unit, val openListenerSettings: () -> Unit, val listenerGranted: () -> Boolean, val setAutoSync: (Boolean) -> Unit,
+    val openMatch: () -> Unit,
 )
 
 class MainActivity : ComponentActivity() {
     private lateinit var ble: Ble
     private lateinit var runner: Runner
     private var pending: (() -> Unit)? = null
+    private var matching by mutableStateOf(false) // Match wizard replaces the tab content
     private val askPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) ble.connect() else ble.note("Bluetooth permission denied")
     }
@@ -127,6 +130,7 @@ class MainActivity : ComponentActivity() {
             { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
             { app.art.granted() },
             { store.autoSync = it; app.autoSync.enable(it) },
+            { matching = true },
         )
         handle(intent)
         setContent {
@@ -145,11 +149,12 @@ class MainActivity : ComponentActivity() {
                                     .padding(16.dp, 18.dp, 16.dp, 100.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                when (tab) {
+                                if (matching) MatchScreen(ble, store, runner) { matching = false }
+                                else when (tab) {
                                     0 -> HomeScreen(ble, store, runner, ui)
                                     1 -> EffectsScreen(store, runner, ui)
                                     2 -> MusicScreen(ble, store, runner, ui)
-                                    else -> LabScreen(ble, store)
+                                    else -> LabScreen(ble, store, ui)
                                 }
                             }
                         }

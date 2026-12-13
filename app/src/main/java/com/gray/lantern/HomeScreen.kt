@@ -3,21 +3,25 @@
 package com.gray.lantern
 
 import android.graphics.Color as AColor
+import android.os.SystemClock
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -27,12 +31,14 @@ import androidx.compose.foundation.border
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -54,7 +60,7 @@ import kotlin.math.sin
 
 fun colorCmd(hex: String): ByteArray {
     val c = AColor.parseColor(hex)
-    return Cmd.color(AColor.red(c), AColor.green(c), AColor.blue(c))
+    return fixedColor(AColor.red(c), AColor.green(c), AColor.blue(c))
 }
 
 fun hsvHex(h: Float, s: Float) = "#%06X".format(AColor.HSVToColor(floatArrayOf(h, s, 1f)) and 0xFFFFFF)
@@ -65,48 +71,61 @@ fun hexRgb(hex: String) = AColor.parseColor(hex).let { rgbF(AColor.red(it), ACol
 
 private val HUES = List(13) { Color.hsv(it * 30f, 1f, 1f) }
 
-// Hue ring: drag round it for hue, drag in towards the centre for less saturation.
-@Composable
-private fun ColorRing(hue: Float, sat: Float, hex: String, name: String, onPick: (Float, Float) -> Unit) {
-    val ring = 300.dp
-    val thick = 38.dp
-    val density = LocalDensity.current
-    val sizePx = with(density) { ring.toPx() }
-    val thickPx = with(density) { thick.toPx() }
-    val inner = sizePx / 2 - thickPx
-    fun pick(p: Offset) {
-        val dx = p.x - sizePx / 2; val dy = p.y - sizePx / 2
-        val h = (atan2(dy, dx) * 180f / PI.toFloat() + 360f) % 360f
-        onPick(h, if (hypot(dx, dy) >= inner) 1f else (hypot(dx, dy) / inner).coerceIn(0f, 1f))
+private val HUES = List(13) { Color.hsv(it * 30f, 1f, 1f) }
+
+// Finger tracking that eats every event, so the page's verticalScroll never sees the drag. fx/fy are 0..1 inside the box.
+private fun Modifier.touch(onMove: (Float, Float, Boolean) -> Unit) = pointerInput(Unit) {
+    awaitEachGesture {
+        val d = awaitFirstDown(); d.consume()
+        onMove((d.position.x / size.width), (d.position.y / size.height), false)
+        while (true) {
+            val c = awaitPointerEvent().changes.first()
+            c.consume()
+            val up = !c.pressed
+            onMove((c.position.x / size.width).coerceIn(0f, 1f), (c.position.y / size.height).coerceIn(0f, 1f), up)
+            if (up) break
+        }
     }
+}
+
+// Pad: x = saturation, y = strip brightness. Hue bar underneath.
+@Composable
+private fun ColorPad(hue: Float, sat: Float, bright: Int, hex: String, name: String, onPad: (Float, Int, Boolean) -> Unit, onHue: (Float, Boolean) -> Unit) {
     val col = hexColor(hex)
-    Box(
-        Modifier.size(ring)
-            .semantics { contentDescription = "Colour ring. $name, hue ${hue.roundToInt()} degrees, saturation ${(sat * 100).roundToInt()} percent" }
-            .pointerInput(Unit) { detectTapGestures { pick(it) } }
-            .pointerInput(Unit) { detectDragGestures(onDragStart = { pick(it) }) { c, _ -> pick(c.position) } },
-        Alignment.Center,
-    ) {
-        Canvas(Modifier.size(ring)) {
-            val c = Offset(size.width / 2, size.height / 2)
-            val r = size.width / 2 - thickPx / 2
-            drawCircle(Brush.sweepGradient(HUES, c), r, c, 0.5f, Stroke(thickPx + 28f)) // soft glow
-            drawCircle(Brush.sweepGradient(HUES, c), r, c, 1f, Stroke(thickPx))
-            drawCircle(Brush.radialGradient(listOf(Color(0xFF1B1340), Color(0xFF0D0824)), c, inner), inner, c)
-        }
-        Column(Modifier.offset(y = (-4).dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
-            Box(Modifier.size(92.dp).shadow(28.dp, CircleShape, ambientColor = col, spotColor = col).background(col, CircleShape))
-            T(name, 18, head = true, modifier = Modifier.padding(top = 8.dp))
-            val c = AColor.parseColor(hex)
-            T("$hex · ${AColor.red(c)} ${AColor.green(c)} ${AColor.blue(c)}", 12, Dim, mono = true)
-        }
-        // thumb
-        val ang = hue * PI.toFloat() / 180f
-        val rad = if (sat >= 1f) sizePx / 2 - thickPx / 2 else sat * inner
+    val pure = Color.hsv(hue, 1f, 1f)
+    val thumb = 28.dp
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         Box(
-            Modifier.offset { IntOffset((cos(ang) * rad).roundToInt(), (sin(ang) * rad).roundToInt()) }
-                .size(40.dp).shadow(8.dp, CircleShape).background(col, CircleShape).border(3.dp, Frost.copy(alpha = 0.9f), CircleShape),
-        )
+            Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(22.dp)).border(1.dp, Edge, RoundedCornerShape(22.dp))
+                .semantics { contentDescription = "Colour pad. $name, saturation ${(sat * 100).roundToInt()} percent, brightness $bright percent" }
+                .touch { fx, fy, up -> onPad(padSat(fx), padBright(fy), up) },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Brush.horizontalGradient(listOf(Color.White, pure)))
+                drawRect(Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                drawCircle(col, thumb.toPx() / 2, Offset(sat * size.width, padY(bright) * size.height))
+                drawCircle(Frost, thumb.toPx() / 2, Offset(sat * size.width, padY(bright) * size.height), style = Stroke(3.dp.toPx()))
+            }
+        }
+        Box(
+            Modifier.fillMaxWidth().height(36.dp).clip(RoundedCornerShape(18.dp))
+                .semantics { contentDescription = "Hue bar, ${hue.roundToInt()} degrees" }
+                .touch { fx, _, up -> onHue(fx.coerceIn(0f, 1f) * 360f, up) },
+        ) {
+            Canvas(Modifier.fillMaxSize()) {
+                drawRect(Brush.horizontalGradient(HUES))
+                val x = hue / 360f * size.width
+                drawCircle(Frost, 15.dp.toPx(), Offset(x, size.height / 2), style = Stroke(3.dp.toPx()))
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.size(36.dp).shadow(12.dp, CircleShape, ambientColor = col, spotColor = col).background(col, CircleShape))
+            Column {
+                T(name, 16, head = true)
+                val c = AColor.parseColor(hex)
+                T("$hex · ${AColor.red(c)} ${AColor.green(c)} ${AColor.blue(c)} · $bright%", 12, Dim, mono = true)
+            }
+        }
     }
 }
 
@@ -118,7 +137,10 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
     var hex by remember { mutableStateOf(store.color) }
     val presets = remember { mutableStateListOf(*store.presets.toTypedArray()) }
 
-    fun setColor(h: String) { runner.stop(); hex = h; store.color = h; ble.send("c", colorCmd(h)) }
+    // Sync keeps running: the tap wins for ~1 s (runner.tap) and the colour is saved as the new static colour.
+    fun setColor(h: String, save: Boolean = true) { hex = h; if (save) store.color = h; runner.tap(); ble.send("c", colorCmd(h)) }
+    var lastSend by remember { mutableLongStateOf(0L) } // pad sends are throttled to 20/s, latest wins; release always sends
+    fun due(final: Boolean) = (final || SystemClock.elapsedRealtime() - lastSend >= 50).also { if (it) lastSend = SystemClock.elapsedRealtime() }
     fun apply(c: String) {
         val f = FloatArray(3).also { AColor.colorToHSV(AColor.parseColor(c), it) }
         hue = f[0]; sat = f[1]; setColor(c)
@@ -148,16 +170,19 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
         }
     }
 
-    Box(Modifier.fillMaxWidth(), Alignment.Center) {
-        ColorRing(hue, sat, hex, presets.firstOrNull { it.second.equals(hex, true) }?.first ?: "Custom") { h, s -> hue = h; sat = s; setColor(hsvHex(h, s)) }
-    }
-    T("Drag the ring for hue · drag inward for saturation", 12, Dim, modifier = Modifier.fillMaxWidth(), align = TextAlign.Center)
-
     Glass {
-        Labeled("Brightness", "${runner.bright}%") {
-            GSlider(runner.bright.toFloat(), 1f..100f, "Brightness") { runner.changeBright(it.toInt()) }
-        }
+        ColorPad(
+            hue, sat, runner.bright, hex, presets.firstOrNull { it.second.equals(hex, true) }?.first ?: "Custom",
+            onPad = { s, br, up ->
+                sat = s; hex = hsvHex(hue, s)
+                if (due(up)) { setColor(hex, up); runner.changeBright(br, up) }
+            },
+            onHue = { h, up -> hue = h; hex = hsvHex(h, sat); if (due(up)) setColor(hex, up) },
+        )
+        T("Pad: across for saturation, up for brightness. Bar: hue.", 12, Dim)
     }
+
+    Pill("Match strip to screen colours", false, { ui.openMatch() })
 
     T("Colour presets", 13, Dim)
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(0.dp)) {

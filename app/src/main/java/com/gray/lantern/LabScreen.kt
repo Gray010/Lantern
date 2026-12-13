@@ -272,11 +272,12 @@ private val EXPS = listOf(
     Exp("rate", "Send rate test", "Writes per second, failures, delay", solid(Magenta), Magenta),
     Exp("write", "Write type", "With / without response", solid(Color(0xFF3A5BFF)), Color(0xFF3A5BFF)),
     Exp("probe", "Pixel / segment probe", "Byte steppers · Send · Worked / Nothing", solid(Color(0xFF3DFF6A)), Color(0xFF3DFF6A)),
+    Exp("match", "Match colours", "Wizard: make the strip match the screen", solid(Magenta), Magenta),
     Exp("raw", "Raw hex", "Tap-to-fill list of known commands", solid(Color(0xFFFF8A00)), Color(0xFFFF8A00)),
 )
 
 @Composable
-fun LabScreen(ble: Ble, store: Store) {
+fun LabScreen(ble: Ble, store: Store, ui: Ui) {
     val clipboard = LocalClipboardManager.current
     var open by remember { mutableStateOf<String?>(null) }
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -304,6 +305,7 @@ fun LabScreen(ble: Ble, store: Store) {
                     "rate" -> SendRate(ble)
                     "write" -> WriteType(ble)
                     "probe" -> PixelProbe(ble)
+                    "match" -> Pill("Open wizard", true, { ui.openMatch() })
                     else -> RawHex(ble)
                 }
             }
