@@ -71,8 +71,6 @@ fun hexRgb(hex: String) = AColor.parseColor(hex).let { rgbF(AColor.red(it), ACol
 
 private val HUES = List(13) { Color.hsv(it * 30f, 1f, 1f) }
 
-private val HUES = List(13) { Color.hsv(it * 30f, 1f, 1f) }
-
 // Finger tracking that eats every event, so the page's verticalScroll never sees the drag. fx/fy are 0..1 inside the box.
 private fun Modifier.touch(onMove: (Float, Float, Boolean) -> Unit) = pointerInput(Unit) {
     awaitEachGesture {

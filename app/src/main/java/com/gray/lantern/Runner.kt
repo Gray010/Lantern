@@ -93,7 +93,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     }
 
     // Sync brightness pulse. Same queue key as the brightness slider, so the newest value wins.
-    private fun pulse(v: Int) = ble.send("b", Cmd.bright(v))
+    private fun pulse(v: Int) { if (!held()) ble.send("b", Cmd.bright(v)) }
 
     fun setPower(on: Boolean) {
         powered = on; ble.send("p", if (on) Cmd.on() else Cmd.off())
