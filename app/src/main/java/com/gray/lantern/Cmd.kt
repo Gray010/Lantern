@@ -10,8 +10,10 @@ object Cmd {
     fun off() = cmd(0x7E, 0x04, 0x04, 0x00, 0x00, 0x00, 0xFF, 0x00, 0xEF)
     // b1/b7: old format 00/00, official app's capture 07/10; which is better is still being tested.
     fun rawFmt(b1: Int, b7: Int, s4: Int, s5: Int, s6: Int) = cmd(0x7E, byte(b1), 0x05, 0x03, byte(s4), byte(s5), byte(s6), byte(b7), 0xEF)
-    // This strip's pins are rotated: slot 4 lights green, slot 5 blue, slot 6 red (pin check on the real strip).
-    fun colorFmt(b1: Int, b7: Int, r: Int, g: Int, b: Int) = rawFmt(b1, b7, g, b, r)
+    // order[i] = channel (0 red, 1 green, 2 blue) that slot 4+i lights; saved by Store.pinOrder. Default = this strip's verified pin check: 4 green, 5 blue, 6 red.
+    @Volatile var order = intArrayOf(1, 2, 0)
+    fun validOrder(o: IntArray) = o.size == 3 && o.sorted() == listOf(0, 1, 2)
+    fun colorFmt(b1: Int, b7: Int, r: Int, g: Int, b: Int) = intArrayOf(r, g, b).let { c -> val o = order; rawFmt(b1, b7, c[o[0]], c[o[1]], c[o[2]]) }
     fun color(r: Int, g: Int, b: Int) = colorFmt(0x00, 0x00, r, g, b)
     fun bright(v: Int) = cmd(0x7E, 0x00, 0x01, pct(v), 0x00, 0x00, 0x00, 0x00, 0xEF)
     fun effect(id: Int) = cmd(0x7E, 0x05, 0x03, byte(id), 0x06, 0xFF, 0xFF, 0x00, 0xEF)

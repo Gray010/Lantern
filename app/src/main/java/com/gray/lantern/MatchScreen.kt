@@ -27,10 +27,14 @@ private val STEPS = listOf(
     "Cyan" to Triple(0, 255, 255), "Blue" to Triple(0, 0, 255), "Magenta" to Triple(255, 0, 255),
 )
 private val CHANNELS = listOf("Red", "Green", "Blue")
+private fun orderText(o: IntArray) = o.indices.joinToString(" · ") { "slot ${it + 4} ${CHANNELS[o[it]].lowercase()}" }
 
 // Seven colours shown on screen and sent to the strip; nudge each channel until the strip looks like the swatch.
 @Composable
 fun MatchScreen(ble: Ble, store: Store, runner: Runner, onClose: () -> Unit) {
+    var phase by remember { mutableIntStateOf(0) } // 0 = step A (slot 4), 1 = step B (slot 5), 2 = confirm, 3 = colour steps
+    var slot4 by remember { mutableIntStateOf(0) }
+    var slot5 by remember { mutableIntStateOf(0) }
     var step by remember { mutableIntStateOf(0) }
     var table by remember { mutableStateOf(store.fix) }
     val (name, rgb) = STEPS[step]
@@ -44,9 +48,48 @@ fun MatchScreen(ble: Ble, store: Store, runner: Runner, onClose: () -> Unit) {
         ble.send("c", Cmd.color((r * k[0]).roundToInt().coerceIn(0, 255), (g * k[1]).roundToInt().coerceIn(0, 255), (b * k[2]).roundToInt().coerceIn(0, 255)))
     }
     fun nudge(ch: Int, d: Int) { table = ColorFix.nudge(table, step, ch, d); store.fix = table; show() }
-    DisposableEffect(step) { show(); onDispose { } }
+    DisposableEffect(step, phase) {
+        if (phase == 3) show() else {
+            runner.stop(false)
+            runner.tap()
+            ble.send("c", when (phase) { 0 -> Cmd.rawFmt(0x00, 0x00, 255, 0, 0); 1 -> Cmd.rawFmt(0x00, 0x00, 0, 255, 0); else -> Cmd.color(255, 0, 0) })
+        }
+        onDispose { }
+    }
     DisposableEffect(Unit) { onDispose { ble.send("c", colorCmd(store.color)) } } // back to the saved colour
 
+    if (phase < 3) {
+        Glass {
+            T("Strip colour order", 24, head = true)
+            T("Saved order: ${orderText(store.pinOrder)}", 13, Dim)
+            when (phase) {
+                0, 1 -> {
+                    Cap(if (phase == 0) "STEP A" else "STEP B")
+                    T(if (phase == 0) "Which colour is the strip now?" else "Which colour is it now? (a different one)", 15)
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                        CHANNELS.forEachIndexed { ch, label ->
+                            Pill(label, false, {
+                                if (phase == 0) { slot4 = ch; phase = 1 } else { slot5 = ch; store.pinOrder = intArrayOf(slot4, slot5, 3 - slot4 - ch); phase = 2 }
+                            }, Modifier.weight(1f), enabled = phase == 0 || ch != slot4)
+                        }
+                    }
+                }
+                else -> {
+                    T("Saved: ${orderText(store.pinOrder)}", 13)
+                    T("Strip red now?", 15)
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                        Pill("Yes, next", true, { phase = 3 })
+                        Pill("No, redo", false, { phase = 0 })
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+            Pill("Keep saved order", false, { phase = 3 })
+            Pill("Exit", false, onClose)
+        }
+        return
+    }
     Glass {
         T("Match colours", 24, head = true)
         T("Step ${step + 1} of ${STEPS.size}: $name. Tap ◀ ▶ until the strip looks like the swatch.", 13, Dim)

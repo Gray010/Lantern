@@ -180,7 +180,7 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
         T("Pad: across for saturation, up for brightness. Bar: hue.", 12, Dim)
     }
 
-    Pill("Match strip to screen colours", false, { ui.openMatch() })
+    Pill("Strip colours: order + match", false, { ui.openMatch() })
 
     T("Colour presets", 13, Dim)
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(0.dp)) {

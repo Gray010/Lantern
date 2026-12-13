@@ -19,6 +19,9 @@ class Store(private val p: SharedPreferences) {
     var fix: FloatArray // Match wizard correction table, see ColorFix
         get() = ColorFix.parse(p.getString("fix", null))
         set(v) { ColorFix.table = v; p.edit().putString("fix", v.joinToString(",")).apply() }
+    var pinOrder: IntArray // slot 4,5,6 channels as digits, e.g. "120"; commit() so a kill right after can't lose it
+        get() = (p.getString("pinOrder", null) ?: "").map { it - '0' }.toIntArray().takeIf { Cmd.validOrder(it) } ?: intArrayOf(1, 2, 0)
+        set(v) { if (Cmd.validOrder(v)) { p.edit().putString("pinOrder", v.joinToString("")).commit(); Cmd.order = v.copyOf() } }
     var fx: Int get() = p.getInt("fx", 39); set(v) = p.edit().putInt("fx", v).apply()
     var fspeed: Int get() = p.getInt("fspeed", 50); set(v) = p.edit().putInt("fspeed", v).apply()
     var csens: Int get() = p.getInt("csens", 50); set(v) = p.edit().putInt("csens", v).apply()
@@ -58,5 +61,5 @@ class Store(private val p: SharedPreferences) {
         }.getOrDefault(DEFAULT_PRESETS)
         set(v) = p.edit().putString("presets", JSONArray(v.map { JSONObject().put("n", it.first).put("c", it.second) }).toString()).apply()
 
-    init { ColorFix.table = fix }
+    init { ColorFix.table = fix; Cmd.order = pinOrder }
 }

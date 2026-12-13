@@ -1,7 +1,9 @@
 package com.gray.lantern
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 // Expected strings are copied from the hand tests and the capture; a wrong byte fails the build.
@@ -12,6 +14,13 @@ class CmdTest {
         eq("7E0005030000FF00EF", Cmd.color(255, 0, 0))
         eq("7E000503FF000000EF", Cmd.color(0, 255, 0))
         eq("7E00050300FF0000EF", Cmd.color(0, 0, 255))
+    }
+
+    @Test fun savedOrder() {
+        Cmd.order = intArrayOf(0, 1, 2)
+        try { eq("7E000503FF000000EF", Cmd.color(255, 0, 0)) } finally { Cmd.order = intArrayOf(1, 2, 0) }
+        assertTrue(Cmd.validOrder(intArrayOf(2, 0, 1)))
+        assertFalse(Cmd.validOrder(intArrayOf(0, 0, 1)))
     }
 
     @Test fun onOffBright() {
