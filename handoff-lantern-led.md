@@ -145,7 +145,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | v3 phone-audio sync, sync mode builder, silence fade | built | `f27748f` | — |
 | v3.1 restore on stop, auto-gain, real brightness, live panel, mode preview, Liquid Glass UI | built | `5c94436` (+ fixes `476aabe`, `25a2f0a`) | — |
 | v3.2 drop detection, Auto mode, QS tile, notification controls, auto-start sync, album art + photo palettes, scenes, screen colour, pixel probe | built, in use | `c886aa8` + fix `91dd725` (HEAD of main) | Gray: "App sucks" |
-| Build plan B+ (v3.3) | **planned, approved to start in new session** | `docs/build-plan-b-plus.md` on branch `claude/intelligent-curie-3gcabi` | 16 items + CI tests; pad y-axis unconfirmed |
+| Build B+ (v3.3) | **built, CI green, untested on strip** | release build-25, commit `017c74d`, branch `claude/eager-newton-pw6vx2` (not merged to main) | pad y = strip brightness (Gray confirmed); deviations: novelty band <390 Hz, PLP lock at stability 0.7, onset threshold 0.5; known: Home tap during sync saves colour but sync doesn't use it as base yet; `Cmd.bright(0)` at silence fade may switch strip off |
 | Idle lag | parked | — | needs Gray's Tests-tab log |
 | Layout / clutter rework (sync-first Home, extras on More) | idea, not in B+ | — | after B+ |
 | `docs/protocol.md` | done | main | update with new findings |
@@ -154,14 +154,12 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 B+ in one breath: FFT + mel bands (Lawson common-mode, WLED rise/fall, squelch) → PLP tempo lock with confidence fallback → delay slider (lookahead) → beat-timed sends → hue pure, pulse via strip brightness → calmer Auto; square pad (x sat, y strip brightness) + hue bar with scroll lock; no `runner.stop()` on colour pick; Match wizard (7 anchors, per-channel ◀ ▶, central correction, `Cmd.color` unchanged); taps pause mode frames ~1 s; brightness throttled.
 
 ## 11. Next steps
-1. **Next action:** confirm the open question in section 12 with Gray (pad y-axis), then hand `docs/build-plan-b-plus.md` to one Sonnet subagent in the background to build B+ on the new session's branch; CI (GitHub Actions) compiles and runs the tests.
-2. Fix CI failures if any (Sonnet), then Gray installs and runs the "On-strip check" at the end of the plan; collect all bugs one at a time before any fix build.
+1. **Next action:** Gray installs build-25 and runs the "On-strip check" at the end of the plan; collect all bugs one at a time before any fix build.
 3. Get the idle-lag log from Gray (Tests tab: nothing running, tap 5 colours fast, copy log).
 4. Layout rework: sync-first Home, extras grouped on a More screen.
 5. Later: map effect IDs 0–255 (confirm 144), read the Pixels setting / per-LED control.
 
 ## 12. Open questions ⚠️
-- Square pad y-axis: **strip's real brightness command** (Claude's pick; also replaces the separate brightness slider) vs. dimming the colour itself (RGB value). Gray has not confirmed.
 - Did v2–v3.2 features each work on the strip? Never reported feature by feature; only "App sucks" plus the pain points in the plan.
 - Pixels setting value (not yet read).
 
