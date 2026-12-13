@@ -1,6 +1,6 @@
 # active-memory handoff: Lantern LED controller
 
-**Handoff #2** · 2026-12-12 · Lineage: #1 (2026-12-12): protocol reverse-engineered via nRF Connect + btsnoop capture, Lantern web page built; hosting undecided; #2 (2026-12-12): switched to native Android app (Kotlin + Compose, built by GitHub Actions); pin order found rotated and fixed; v1 + v2 (evening modes, phone mic sync, screen-off service) merged to main
+**Handoff #3** · 2026-12-13 · Lineage: #1 (2026-12-12): protocol reverse-engineered via nRF Connect + btsnoop capture, Lantern web page built; hosting undecided; #2 (2026-12-12): switched to native Android app (Kotlin + Compose, built by GitHub Actions); pin order found rotated and fixed; v1 + v2 (evening modes, phone mic sync, screen-off service) merged to main; #3 (2026-12-13): "App sucks" deep-dive on v3.2: Gray's pain points collected, WLED / Lawson / real-time PLP source read, build plan B+ written to `docs/build-plan-b-plus.md`, not built
 
 ## 0. Instructions for Claude (read first)
 
@@ -17,18 +17,22 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - **Goal:** Lantern, a private native Android app controlling Gray's Bluetooth RGBIC LED strip (controller MELK-OA10), replacing the Magic Lantern app, with extra custom modes.
 - **Done looks like:** runs on his Samsung (Android 14+), connects reliably, commands never ignored, settings remembered, evening modes + music sync work, colours match.
 - **Why it matters / context:** Magic Lantern is "chaotic and not reliable", its phone mic mode doesn't work, he has "trust issues" with it. Used for **evening relaxing time**.
+- **Current focus (#3):** Gray: "App sucks" and "Music sync sucks very bad". Build B+ fixes sync, the Home colour picker, colour matching and tap lag.
 
 ## 2. About the user (as relevant to this work)
 - Call him **Gray**. Doctor (ultrasonologist); hobbyist builder of apps/tools; intermediate tech level.
 - Phone: **Samsung**, Android 14 or newer. Has nRF Connect, can do Bluetooth HCI (btsnoop) captures.
 - Has GitHub: repo `gray010/lantern` (private). Also a Windows laptop (not used for building).
+- What he uses in the evening (his answers, 2026-12-13): **Music sync** and **all extras** (screen colour, scenes, QS tile / notification controls, effects / Auto / Lab). He did not pick "Basics" (on/off, presets, brightness) or "Evening modes", yet he complains about the Home colour picker, so he does use it.
+- Plays music in **every setup**: phone → Bluetooth speaker, phone speaker, and mic listening to another device.
 
 ## 3. Style & communication
 - **Language:** English (reply in whatever language he writes in).
 - **Tone:** direct and blunt but friendly, light humour fine, state confidence levels (%), push back hard when disagreeing. He calls Claude "dingo" when it slips; own it, no grovelling.
 - **Reply length:** concise; long replies get a TL;DR at top; bold key points.
 - **Formatting:** bullets/tables fine; code: show only the changed part. **Never use the thumbs-up emoji.**
-- **Working style:** investigate problems with him first, **one question at a time**, option cards (AskUserQuestion) preferred; then options plus Claude's own pick. Teach the why. Collect all bugs first, then propose one build. End with a plain approval question before any build.
+- **Working style:** investigate problems with him first, **one question at a time**, option cards (AskUserQuestion) preferred, with Claude's pick marked; then options plus Claude's own pick. Teach the why. Collect all bugs first, then propose one build. End with a plain approval question before any build.
+- **Research:** read the actual source code, not search summaries ("don't do half hearted stuff"). Cite sources with links.
 - **Avoid:** guessing, assuming, building before asking, sloppy hex, asking him to type hex on the phone.
 
 ## 4. Hard rules (word for word)
@@ -42,6 +46,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 8. "Build commands you understand, we will find what works ourselves" (no guessed commands; unknown effects found by experiment)
 9. "use Sonnet for building" (builds go to a Sonnet subagent, run in background)
 10. Do not compile/run Gradle or tests in the cloud container ("Who told you to run it here anyway?"); GitHub Actions builds and tests.
+11. "Read the source, don't do half hearted stuff" (when researching, read the real code, not search-result summaries)
 
 ## 5. Corrections log
 | # | Claude did | The user wanted |
@@ -56,6 +61,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | 8 | Proposed building fixes after the first bug | "No first discuss other things then build" |
 | 9 | Planned colour tests before pin order | "Dont we need to find and match rgb Pin first ?" → pin check first |
 | 10 | Handoff #1 recorded "red/blue hand-tested worked" | "It wasnt correct to begin with" — pins were always rotated |
+| 11 | Answered "find music syncing ability online" with web-search summaries | "Read the source, don't do half hearted stuff" → cloned and read WLED, Lawson and PLP code |
 
 ## 6. Decisions
 | Decision | Why |
@@ -74,6 +80,10 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Modes 10 sends/s, mic sync 20/s | send-rate test: 179/179 confirmed at 20/s |
 | No internet permission; audio analysed live, never saved | trust issues |
 | Skill pack commit kept, merged to main | user's call |
+| Home colour picker → **square pad + hue bar** | user's pick (2026-12-13) over swatches + 2 strips and fixed ring |
+| Colour mismatch → measured per-strip **Match wizard** (7 anchors, ◀ ▶ nudges), not a formula | "everything a bit off", no pattern |
+| Nothing gets cut for clutter; it is a layout problem | he uses all extras |
+| Build B+ plan = `docs/build-plan-b-plus.md`; start in a new session | user's call ("Write and handoff build plan to start in another session") |
 
 ## 7. Changed / rejected
 - Web page / hosting (GitHub Pages, Netlify) → native Android app
@@ -86,6 +96,12 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Play sends effect + speed → effect only
 - Earlier "init" wake-up commands → not needed
 - ❌ Thunderstorm mode (not relaxing)
+- Home colour ring → square pad + hue bar (ring fiddly, fights page scroll, hidden saturation, looks bad)
+- ❌ Swatches + 2 strips picker (Claude's pick, Gray chose the square pad)
+- Sync-only build → B+ (Gray: "Add more to this build, colour picker on home screen sucks")
+- Option A (sync fixes without tempo lock) → B with PLP tempo lock
+- ❌ TarsosDSP (GPL, heavy) and ❌ Superpowered SDK (paid) → port PLP ideas, own FFT, no new dependency
+- ❌ Cutting features for clutter (he uses every extra)
 
 ## 8. Data & facts (exact)
 - Device: **MELK-OA10**, MAC `BE:69:D7:21:C3:03`, service **0xFFF0**, write characteristic **0xFFF3** (ATT handle 0x0018); official app uses Write Command (no response).
@@ -111,37 +127,47 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Presets: Candle `#ff7a1a`, Amber `#ffb347`, Dusk `#ff5e62`, Lavender `#9b7bff`, Warm white `#ffd6a0`. Default fade palette `#ff7a1a`, `#ff3d5e`, `#9b5cff`, `#ffb347`.
 - Build stack: AGP 8.7.3, Kotlin 2.1.0, Gradle 8.11.1 (CI setup-gradle, no wrapper), Compose BOM 2024.12.01, activity-compose 1.9.3, compileSdk/targetSdk 35, minSdk 33.
 - v2 manifest permissions: BLUETOOTH_CONNECT, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS, RECORD_AUDIO. Service `.LanternService` type `connectedDevice|microphone`.
+- **Current sync engine (v3.2, to be replaced):** AudioRecord 44100 Hz, buffer 1024 shorts; beat = rms > avg×1.5 and > 0.01, avg α 0.04, lockout 250 ms; Goertzel at 60/120/200, 500/1000/2000, 4000/8000/12000 Hz, band weights 1/2/4; AutoGain FLOOR 0.02, ~5 s release; QUIET 0.004; trim ±12 dB; send gate 50 ms; Auto re-pick every 8000 ms; colour pulse by RGB scale env 0.45–1.0.
+- **Reference algorithm numbers** (PLP N=1024 H=512 γ=1000 M=10, 6 s tempogram, 60–180 BPM; Lawson filters; WLED rise 0.75 / fall 0.17): exact list in `docs/build-plan-b-plus.md`.
+- 1 PLP frame at 44.1 kHz / H=512 = ~11.6 ms; delay slider range −300…+300 ms.
 
 ## 9. People, terms & names
 - **People:** Gray (user).
-- **Terms & nicknames:** Magic Lantern = official app; "dingo" = Gray's jab when Claude errs; RGBIC = multi-colour addressable strip; "ML format" = 07/10.
-- **Names in use:** repo `gray010/lantern`, branch `claude/sleepy-volta-ldhofk`, package `com.gray.lantern`, prefs `lantern.v1`; files `Cmd.kt`, `Ble.kt`, `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `Modes.kt`, `Store.kt`, `CmdTest.kt`, `ModesTest.kt`, `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
+- **Terms & nicknames:** Magic Lantern = official app; "dingo" = Gray's jab when Claude errs; RGBIC = multi-colour addressable strip; "ML format" = 07/10; **PLP** = Predominant Local Pulse real-time beat tracker (Meier, Chiu, Müller, TISMIR 2024); **B+** = the planned v3.3 build; **Match wizard** = planned colour calibration screen; "common mode" = Lawson's slow floor subtracted from bands.
+- **Names in use:** repo `gray010/lantern`, package `com.gray.lantern`, prefs `lantern.v1`; files `Cmd.kt`, `Ble.kt`, `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `Modes.kt`, `Store.kt`, `SyncModes.kt`, `Smart.kt` (DropDetector, AutoPicker), `Live.kt` (LiveTracker), `HomeScreen.kt` (ColorRing), `MusicScreen.kt`, `LabScreen.kt`, `EffectsScreen.kt`, `Theme.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`; tests `CmdTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`, `docs/build-plan-b-plus.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
+- Branches: #2 used `claude/sleepy-volta-ldhofk`; #3 used `claude/intelligent-curie-3gcabi` (plan + this handoff pushed there). Each new session gets its own branch name from its system prompt.
 
 ## 10. Work state
 | Item | Status | Version / location | Notes |
 |---|---|---|---|
 | v1 core + Tests tab + Colour lab + pin remap | done, works on strip | main | — |
-| v2 evening modes + phone mic sync + screen-off service | built, CI green, **untested on device** | build-9, commit `9491b32`, merged to main | known: Stop button enabled when idle; On/Off button can go stale after Sunset ends |
+| v2 evening modes + phone mic sync + screen-off service | built | `9491b32` | device test results never recorded |
+| v3 phone-audio sync, sync mode builder, silence fade | built | `f27748f` | — |
+| v3.1 restore on stop, auto-gain, real brightness, live panel, mode preview, Liquid Glass UI | built | `5c94436` (+ fixes `476aabe`, `25a2f0a`) | — |
+| v3.2 drop detection, Auto mode, QS tile, notification controls, auto-start sync, album art + photo palettes, scenes, screen colour, pixel probe | built, in use | `c886aa8` + fix `91dd725` (HEAD of main) | Gray: "App sucks" |
+| Build plan B+ (v3.3) | **planned, approved to start in new session** | `docs/build-plan-b-plus.md` on branch `claude/intelligent-curie-3gcabi` | 16 items + CI tests; pad y-axis unconfirmed |
+| Idle lag | parked | — | needs Gray's Tests-tab log |
+| Layout / clutter rework (sync-first Home, extras on More) | idea, not in B+ | — | after B+ |
 | `docs/protocol.md` | done | main | update with new findings |
-| Old web page `index.html` | retired | not in repo | mode maths ported to `Modes.kt`/`Runner.kt` |
 | Effect ID map | not started | — | use Tests tab explorer |
-| Screen colour matching | idea only | — | v3 candidate |
+
+B+ in one breath: FFT + mel bands (Lawson common-mode, WLED rise/fall, squelch) → PLP tempo lock with confidence fallback → delay slider (lookahead) → beat-timed sends → hue pure, pulse via strip brightness → calmer Auto; square pad (x sat, y strip brightness) + hue bar with scroll lock; no `runner.stop()` on colour pick; Match wizard (7 anchors, per-channel ◀ ▶, central correction, `Cmd.color` unchanged); taps pause mode frames ~1 s; brightness throttled.
 
 ## 11. Next steps
-1. **Next action:** Gray installs build-9 and tests v2: each evening mode, sunset end, mic sync, screen-off running, notification Stop, permission prompts; collect bugs one at a time before any fix build.
-2. Fix v2 bugs (incl. Stop button idle state, stale On/Off after Sunset) in one Sonnet build.
-3. Decide on screen colour matching (v3).
-4. Map effect IDs 0–255, confirm 144; save favourites.
-5. Read the Pixels setting; per-LED control if wanted.
+1. **Next action:** confirm the open question in section 12 with Gray (pad y-axis), then hand `docs/build-plan-b-plus.md` to one Sonnet subagent in the background to build B+ on the new session's branch; CI (GitHub Actions) compiles and runs the tests.
+2. Fix CI failures if any (Sonnet), then Gray installs and runs the "On-strip check" at the end of the plan; collect all bugs one at a time before any fix build.
+3. Get the idle-lag log from Gray (Tests tab: nothing running, tap 5 colours fast, copy log).
+4. Layout rework: sync-first Home, extras grouped on a More screen.
+5. Later: map effect IDs 0–255 (confirm 144), read the Pixels setting / per-LED control.
 
 ## 12. Open questions ⚠️
-- Screen colour matching (v3): worth it? Blocker: DRM apps (Netflix, Prime, Disney+, Hotstar) capture as black; works for YouTube, games, photos. Candidate answers: build as v3 / skip.
-- Did 07/10 vs 00/00 mixes look different in the Colour lab? (Gray said "Everything works"; app stays on 00/00.)
+- Square pad y-axis: **strip's real brightness command** (Claude's pick; also replaces the separate brightness slider) vs. dimming the colour itself (RGB value). Gray has not confirmed.
+- Did v2–v3.2 features each work on the strip? Never reported feature by feature; only "App sucks" plus the pain points in the plan.
 - Pixels setting value (not yet read).
 
 ## 13. Re-attach checklist
+- Code and plan live in repo `gray010/lantern`: branch `claude/intelligent-curie-3gcabi` (has `docs/build-plan-b-plus.md` and this file). Start the new session on that branch, or merge it to main first. Nothing else to attach.
 - [ ] `btsnoop_hci.log` (optional): only if re-decoding commands
-- Code lives in the repo `gray010/lantern` (main); nothing else to attach.
 
 ---
-<sub>Audit: 13/13 sections · 10 rules · 10 corrections · 34 data points · secrets removed: none found (signing passwords are deliberate, private repo) · generated by active-memory</sub>
+<sub>Audit: 13/13 sections · 11 rules · 11 corrections · 52 data points · secrets removed: none found (signing passwords are deliberate, private repo) · generated by active-memory</sub>
