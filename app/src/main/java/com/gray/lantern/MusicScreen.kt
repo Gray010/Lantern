@@ -208,6 +208,8 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
 
     var drops by remember { mutableStateOf(store.drops) }
     var autoSync by remember { mutableStateOf(store.autoSync) }
+    var stripDraws by remember { mutableStateOf(store.stripDraws) }
+    var stripFx by remember { mutableIntStateOf(store.stripFx) }
     Glass {
         Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -222,6 +224,25 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
                 T("Offers sync when music starts; stops 10 s after it ends", 11, Dim)
             }
             Toggle(autoSync, "Auto-start sync") { autoSync = it; ui.setAutoSync(it) }
+        }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T("Strip draws the lights", 13)
+                T("Per-LED music effects on the strip, fed by the phone", 11, Dim)
+            }
+            Toggle(stripDraws, "Strip draws the lights") { stripDraws = it; store.stripDraws = it }
+        }
+        if (stripDraws) {
+            T("Strip effect", 13)
+            FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+                val names = listOf("Energic", "Rhythm", "Spectrum", "Rolling").let { it + it }
+                (listOf(-1 to "None") + names.mapIndexed { i, n -> 0x80 + i to "$n ${i / 4 + 1}" }).forEach { (v, n) ->
+                    Pill(n, stripFx == v, {
+                        stripFx = v; store.stripFx = v
+                        if (runner.running == MIC && v >= 0) ble.send("mf", Cmd.micFx(v))
+                    })
+                }
+            }
         }
     }
 

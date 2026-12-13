@@ -43,6 +43,7 @@ class CmdTest {
         eq("7E070503FFFC0D10EF", Cmd.rawFmt(0x07, 0x10, 0xFF, 0xFC, 0x0D))
         eq("7E070503FF00FF20EF", Cmd.rawFmt(0x07, 0x20, 0xFF, 0x00, 0xFF))
         eq("7E07050322331110EF", Cmd.colorFmt(0x07, 0x10, 0x11, 0x22, 0x33))
+        eq("7E07050322331120EF", Cmd.music(0x11, 0x22, 0x33))
     }
 
     @Test fun clampsOutOfRange() {

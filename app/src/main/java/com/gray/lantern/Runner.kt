@@ -8,6 +8,7 @@ import android.graphics.PixelFormat
 import android.hardware.display.DisplayManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioPlaybackCaptureConfiguration
 import android.media.AudioRecord
 import android.media.ImageReader
@@ -221,6 +222,10 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             var autoAt = SystemClock.elapsedRealtime() + 2000
             var sumL = 0f; var sumB = 0f; var sumM = 0f; var sumT = 0f; var cnt = 0
             rec.startRecording()
+            if (store.stripDraws) withContext(Dispatchers.Main) {
+                ble.send("m", Cmd.mic(false)) // the phone is the ear, not the controller mic
+                if (store.stripFx >= 0) ble.send("mf", Cmd.micFx(store.stripFx))
+            }
             try {
                 while (isActive) {
                     val n = rec.read(buf, 0, buf.size)
@@ -251,6 +256,17 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val c = if (now < burstUntil) WHITE else frame
                     val env = if (now < burstUntil) 1f else st.env
                     val ls = lt.frame(now, a, packRgb(scale(c, env)), (a.level * trim).coerceIn(0f, 1f), st.quiet, an.gain.peak)
+                    if (store.stripDraws) { // the strip draws the effect from one music frame per slot, no brightness pulses
+                        val m = scale(c, env)
+                        val f = ColorFix.apply(m[0].roundToInt().coerceIn(0, 255), m[1].roundToInt().coerceIn(0, 255), m[2].roundToInt().coerceIn(0, 255))
+                        val k = f[0] shl 16 or (f[1] shl 8) or f[2]
+                        beat = false
+                        withContext(Dispatchers.Main) {
+                            if (k != lastC && !held()) { lastC = k; lastSend = now; ble.send("c", Cmd.music(f[0], f[1], f[2])) }
+                            autoName = if (auto) chosen.name else ""; if (ls != null) live = ls
+                        }
+                        continue
+                    }
                     // Hue stays pure; the pulse is the strip's brightness. One write per slot: colour and brightness take turns.
                     val packed = packRgb(c)
                     val bv = (store.bright * env).roundToInt().coerceIn(0, 100)
@@ -317,7 +333,11 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         val b = AudioRecord.Builder().setBufferSizeInBytes(size).setAudioFormat(
             AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_IN_MONO).build(),
         )
-        if (mp == null) b.setAudioSource(MediaRecorder.AudioSource.MIC)
+        // Plain MIC gets Samsung's noise suppression, which removes the bass the beat tracker needs.
+        if (mp == null) b.setAudioSource(
+            if (app.getSystemService(AudioManager::class.java).getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true") MediaRecorder.AudioSource.UNPROCESSED
+            else MediaRecorder.AudioSource.VOICE_RECOGNITION,
+        )
         else b.setAudioPlaybackCaptureConfig(
             AudioPlaybackCaptureConfiguration.Builder(mp)
                 .addMatchingUsage(AudioAttributes.USAGE_MEDIA).addMatchingUsage(AudioAttributes.USAGE_GAME).addMatchingUsage(AudioAttributes.USAGE_UNKNOWN)

@@ -32,6 +32,8 @@ class Store(private val p: SharedPreferences) {
     var source: String // "mic", "phone" or "screen"; v3.1 stored a phoneAudio boolean
         get() = p.getString("source", null) ?: if (p.getBoolean("phoneAudio", true)) "phone" else "mic"
         set(v) = p.edit().putString("source", v).apply()
+    var stripDraws: Boolean get() = p.getBoolean("stripDraws", true); set(v) = p.edit().putBoolean("stripDraws", v).apply()
+    var stripFx: Int get() = p.getInt("stripFx", -1); set(v) = p.edit().putInt("stripFx", v).apply() // -1 = send none, else 0x80..0x87
     var drops: Boolean get() = p.getBoolean("drops", false); set(v) = p.edit().putBoolean("drops", v).apply()
     var autoSync: Boolean get() = p.getBoolean("autoSync", false); set(v) = p.edit().putBoolean("autoSync", v).apply()
     var artPal: Boolean get() = p.getBoolean("artPal", false); set(v) = p.edit().putBoolean("artPal", v).apply()
