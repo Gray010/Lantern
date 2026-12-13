@@ -1,7 +1,7 @@
 # Build plan B+ (v3.3): sync engine, colour pad, Match wizard, taps win
 
 Status: **planned, not built.** Gray asked for this plan to be started in a new session. One Sonnet build, background; GitHub Actions compiles and tests (never Gradle in the container).
-Open before building: the pad's y-axis choice (see item 5) is Claude's pick, not yet confirmed by Gray.
+Pad y-axis = strip brightness: confirmed by Gray 2026-12-13.
 
 ## Why (Gray's answers, 2026-12-13)
 - Sync: "Music sync sucks very bad". Every symptom: out of beat, flickery/jumpy, dull/same-y, wrong colours. Bad in every audio setup (phone → BT speaker, phone speaker, mic from other device).
@@ -60,7 +60,7 @@ Open before building: the pad's y-axis choice (see item 5) is Claude's pick, not
 
 **Colour pad** (`HomeScreen.kt`)
 
-10. Replace `ColorRing` with a square pad (x = saturation 0→1, y = **strip brightness** 1→100 — Claude's pick, confirm with Gray first) plus a horizontal hue bar below. Visible gradients, thumb, current hex/RGB readout kept. Pad merges the separate brightness slider (HomeScreen.kt:158).
+10. Replace `ColorRing` with a square pad (x = saturation 0→1, y = **strip brightness** 1→100, confirmed by Gray) plus a horizontal hue bar below. Visible gradients, thumb, current hex/RGB readout kept. Pad merges the separate brightness slider (HomeScreen.kt:158).
 11. Lock page scroll while a finger is on the pad (consume the drag); throttle sends (latest wins, ≤ 20/s); save prefs on release, not per pixel.
 12. Remove `runner.stop()` from `setColor()` during sync; the colour then only sets the base. Scenes keep current behaviour.
 
