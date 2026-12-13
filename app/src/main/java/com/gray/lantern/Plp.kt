@@ -19,7 +19,7 @@ fun lookFrames(delayMs: Int) = -(delayMs / FRAME_MS).roundToInt()
 
 // Real-time predominant local pulse (Meier, Chiu, Mueller, TISMIR 2024, MIT) on a novelty curve: a 6 s tempogram picks
 // tempo and phase, cosine kernels overlap-add into a curve of future beats, a beat is that curve peaking at the cursor.
-// While the curve is not trusted (first 3 s, or low stability) a plain novelty onset stands in.
+// While the curve is not trusted (first 3 s, or stability under 0.7: a younger curve is still ~25 ms late) a plain novelty onset stands in.
 // Deviations from the paper, found with synthetic audio: tempo is smoothed and refined (a 3 s half window alone wanders
 // by +-5 BPM, which is +-70 ms of phase), the novelty's DC is removed, and 2 missed beats in a row restart the tracker.
 class BeatTracker {
@@ -94,11 +94,11 @@ class BeatTracker {
             misses = if (onsets.any { abs(it - (t - 4)) <= 4 }) 0 else misses + 1
             if (misses >= 2) { reset(); return false }
         }
-        locked = frames > half && stability > 0.5f
+        locked = frames > half && stability > 0.7f
         tempo = if (locked) tempoS.toFloat() else 0f
         val beat = locked && p[c - 1] > p[c - 2] && p[c - 1] >= p[c] && p[c - 1] > 0.3 * maxPk && frames - lastBeat > per * 0.6
         if (beat) lastBeat = frames
-        if (t >= 3 && nov > prevNov && nov > 0.3 * onsetMax && t - lastOnset > 9) { // 100 ms lockout
+        if (t >= 3 && nov > prevNov && nov > 0.5 * onsetMax && t - lastOnset > 9) { // 100 ms lockout
             lastOnset = t; onsets.addLast(t); if (onsets.size > 6) onsets.removeFirst()
             due.add(t + max(0, -look - LAG))
         }
