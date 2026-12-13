@@ -32,6 +32,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -83,6 +84,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         last = k
         ble.send("c", Cmd.color(r, g, b))
     }
+
+    // Sync brightness pulse. Same queue key as the brightness slider, so the newest value wins.
+    private fun pulse(v: Int) = ble.send("b", Cmd.bright(v))
 
     fun setPower(on: Boolean) {
         powered = on; ble.send("p", if (on) Cmd.on() else Cmd.off())
@@ -200,12 +204,13 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                 withContext(Dispatchers.Main) { ble.note(if (phone) "Phone audio capture unavailable" else "Microphone unavailable"); stop() }
                 return@begin
             }
-            val buf = ShortArray(1024) // samples are analysed and dropped, never stored
-            val an = Analyzer(rate); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
-            var beat = false; var lastSend = 0L
+            val buf = ShortArray(HOP) // samples are analysed and dropped, never stored
+            val an = Analyzer(); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
+            var beat = false; var lastSend = 0L; var lastFrame = 0L; var beatAt = 0L
+            var lastC = -1; var lastB = -1; var brightTurn = false
             val dd = DropDetector(); var burstUntil = 0L
             val picker = AutoPicker(); var chosen = PRESETS.first { it.name == picker.current }
-            var autoAt = SystemClock.elapsedRealtime() + 8000
+            var autoAt = SystemClock.elapsedRealtime() + 2000
             var sumL = 0f; var sumB = 0f; var sumM = 0f; var sumT = 0f; var cnt = 0
             rec.startRecording()
             try {
@@ -214,27 +219,45 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     if (n < 0) { withContext(Dispatchers.Main) { ble.note("Audio read failed"); stop() }; break }
                     if (n == 0) continue
                     val now = SystemClock.elapsedRealtime()
-                    val a = an.feed(buf, n, now)
+                    an.lookahead = lookFrames(store.syncDelayMs)
+                    val a = an.feed(buf, n, now) ?: continue
                     beat = beat || a.beat
-                    if (a.beat) lt.beat(now)
+                    if (a.beat) { lt.beat(now); beatAt = now }
                     if (store.drops && dd.feed(now, a.level, a.bass)) burstUntil = now + 250 // short white burst on the drop
                     val auto = syncMode.name == AUTO.name
                     if (auto) {
                         sumL += a.level; sumB += a.bass; sumM += a.mid; sumT += a.treble; cnt++
-                        if (now >= autoAt) {
+                        if (now >= autoAt) { // AutoPicker itself holds a preset for 16 s and wants a big change
                             val tot = (sumB + sumM + sumT).coerceAtLeast(1e-6f)
-                            chosen = PRESETS.first { it.name == picker.pick(lt.bpm(), sumL / cnt, sumB / tot, sumT / tot) }
-                            autoAt = now + 8000; sumL = 0f; sumB = 0f; sumM = 0f; sumT = 0f; cnt = 0
+                            chosen = PRESETS.first { it.name == picker.pick(lt.bpm(), sumL / cnt, sumB / tot, sumT / tot, now) }
+                            autoAt = now + 2000; sumL = 0f; sumB = 0f; sumM = 0f; sumT = 0f; cnt = 0
                         }
                     }
-                    if (now - lastSend < 50) continue
-                    val dt = (now - lastSend).coerceAtMost(100); lastSend = now
+                    // 20 sends/s at most. Just before the next predicted beat the slot is kept free so the beat goes out at once.
+                    val period = if (a.tempo > 0f) 60000f / a.tempo else 0f
+                    val reserved = period > 0f && beatAt > 0 && now > beatAt + period - 50 && now < beatAt + period + 25
+                    if (now - lastSend < 50 || (reserved && !beat)) continue
+                    val dt = (now - lastFrame).coerceIn(1, 100); lastFrame = now
                     val trim = trimOf(store.psens)
                     val frame = syncFrame(if (auto) chosen else syncMode, st, a.copy(beat = beat), palRgb, dt, trim)
                     val c = if (now < burstUntil) WHITE else frame
+                    val env = if (now < burstUntil) 1f else st.env
+                    val ls = lt.frame(now, a, packRgb(scale(c, env)), (a.level * trim).coerceIn(0f, 1f), st.quiet, an.gain.peak)
+                    // Hue stays pure; the pulse is the strip's brightness. One write per slot: colour and brightness take turns.
+                    val packed = packRgb(c)
+                    val bv = (store.bright * env).roundToInt().coerceIn(0, 100)
+                    val newC = packed != lastC
+                    val newB = bv != lastB && (abs(bv - lastB) >= 3 || bv == 0 || bv == store.bright)
+                    val sendB = newB && (!newC || beat || brightTurn)
+                    if (newB && newC) brightTurn = !sendB
+                    if (sendB) lastB = bv
+                    if (newC && !sendB) lastC = packed
                     beat = false
-                    val ls = lt.frame(now, a, packRgb(c), (a.level * trim).coerceIn(0f, 1f), st.quiet, an.gain.peak)
-                    withContext(Dispatchers.Main) { push(c); autoName = if (auto) chosen.name else ""; if (ls != null) live = ls }
+                    if (sendB || newC) lastSend = now // only real writes use up a slot
+                    withContext(Dispatchers.Main) {
+                        if (sendB) pulse(bv) else if (newC) push(c)
+                        autoName = if (auto) chosen.name else ""; if (ls != null) live = ls
+                    }
                 }
             } finally {
                 rec.stop(); rec.release()
