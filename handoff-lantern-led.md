@@ -61,6 +61,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 ## 6. Decisions
 | Decision | Why |
 |---|---|
+| "lantern" cloud env keeps dl.google.com, no SDK setup script | version checks yes, local builds no (rule 10) |
 | Native Android app (Kotlin + Jetpack Compose), not web page | user's call ("Android app instead") |
 | APK built by GitHub Actions, published to GitHub Releases as plain `lantern.apk` | no zip; repo stays private |
 | Signing key `app/lantern.jks` committed (passwords "lantern") | private repo; updates keep settings |
@@ -130,7 +131,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 ## 9. People, terms & names
 - **People:** Gray (user).
 - **Terms & nicknames:** Magic Lantern = official app; "dingo" = Gray's jab when Claude errs; RGBIC = multi-colour addressable strip; "ML format" = 07/10.
-- **Names in use:** repo `gray010/lantern`, last branch `claude/stoic-keller-c4wlhy` (merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com; has an SDK setup script, see correction 11); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `SyncModes.kt`, `Smart.kt`, `Live.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
+- **Names in use:** repo `gray010/lantern`, last branch `claude/stoic-keller-c4wlhy` (merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com for version checks; no setup script, builds stay in CI); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `SyncModes.kt`, `Smart.kt`, `Live.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
 
 ## 10. Work state
 | Item | Status | Version / location | Notes |
@@ -147,9 +148,8 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 ## 11. Next steps
 1. **Next action:** Gray installs the latest release APK and tests: evening modes with screen off (no freezing), pairing dialog + saved strip, connect on open, Bluetooth off/on auto-reconnect, idle disconnect + QS tile toggle, music/screen sync latency; collect bugs one at a time before any fix build.
 2. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
-3. Decide whether to keep or remove the "lantern" environment SDK setup script (rule 10).
-4. Later: AGP 9 migration for Compose 2026.08+; app-specific baseline profile (needs device/emulator).
-5. Map effect IDs 0–255, confirm 144; read the Pixels setting.
+3. Later: AGP 9 migration for Compose 2026.08+; app-specific baseline profile (needs device/emulator).
+4. Map effect IDs 0–255, confirm 144; read the Pixels setting.
 
 ## 12. Open questions ⚠️
 - Which flagged features (Next steps 2) to remove?
