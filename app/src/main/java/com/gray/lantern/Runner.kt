@@ -206,7 +206,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                 return@begin
             }
             val buf = ShortArray(1024) // samples are analysed and dropped, never stored
-            val an = Analyzer(rate); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
+            val tempo = AubioTempo.create(rate) // null if the native library is missing
+            val an = Analyzer(rate, tempo); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
             var beat = false; var lastSend = 0L
             val dd = DropDetector(); var burstUntil = 0L
             val picker = AutoPicker(); var chosen = PRESETS.first { it.name == picker.current }
@@ -228,8 +229,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     if (auto) {
                         sumL += a.level; sumB += a.bass; sumM += a.mid; sumT += a.treble; cnt++
                         if (now >= autoAt) {
+                            val bpm = an.bpm().roundToInt().takeIf { it > 0 } ?: lt.bpm() // aubio when locked on, else the median beat gap
                             val tot = (sumB + sumM + sumT).coerceAtLeast(1e-6f)
-                            chosen = PRESETS.first { it.name == picker.pick(lt.bpm(), sumL / cnt, sumB / tot, sumT / tot) }
+                            chosen = PRESETS.first { it.name == picker.pick(bpm, sumL / cnt, sumB / tot, sumT / tot) }
                             autoAt = now + 8000; sumL = 0f; sumB = 0f; sumM = 0f; sumT = 0f; cnt = 0
                         }
                     }
@@ -245,7 +247,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     if (k != posted || ls != null || nm != autoName) { posted = k; main.post { if (running == MIC) { push(c); autoName = nm; if (ls != null) live = ls } } }
                 }
             } finally {
-                rec.stop(); rec.release()
+                rec.stop(); rec.release(); tempo?.close()
                 mp?.unregisterCallback(cb); mp?.stop() // unregister first so our own stop does not end the next run
             }
         }, io = true)

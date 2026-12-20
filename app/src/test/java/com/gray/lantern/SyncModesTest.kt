@@ -99,4 +99,20 @@ class SyncModesTest {
         }
         assertTrue("beats=$beats", beats in 6..9)
     }
+
+    // Decaying kick every 500 ms in silence (the Java onset detector alone, aubio cannot load on the JVM): about one beat per kick.
+    @Test fun cleanKicksAreBeats() {
+        val rate = 44100; val an = Analyzer(rate); val buf = ShortArray(1024)
+        var beats = 0
+        for (blk in 0 until 172) { // ~4 s
+            val now = blk * 1024L * 1000 / rate
+            for (i in buf.indices) {
+                val ph = now % 500 / 1000.0 + i / rate.toDouble()
+                val v = 0.8 * Math.exp(-ph * 30) * (Math.sin(2 * Math.PI * 100 * ph) + 0.5 * Math.sin(2 * Math.PI * 2000 * ph))
+                buf[i] = Math.round(v * 32767).toInt().toShort()
+            }
+            if (an.feed(buf, buf.size, now).beat) beats++
+        }
+        assertTrue("beats=$beats", beats in 6..8)
+    }
 }

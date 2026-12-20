@@ -1,5 +1,8 @@
 package com.gray.lantern
 
+import be.tarsos.dsp.AudioEvent
+import be.tarsos.dsp.io.TarsosDSPAudioFormat
+import be.tarsos.dsp.onsets.ComplexOnsetDetector
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.exp
@@ -56,22 +59,42 @@ class AutoGain {
 // The sensitivity slider (1..100) is a trim of +-12 dB on top of the auto-gain.
 fun trimOf(psens: Int) = 10f.pow((psens - 50) / 50f * 12f / 20f)
 
-class Analyzer(private val rate: Int) {
-    private var avg = 0.01f
-    private var bassAvg = 0.01f
+// Beat/tempo tracker fed the same float blocks as the Analyzer (AubioTempo is the real one; null in JVM tests).
+interface BeatTracker { fun feed(x: FloatArray): Boolean; fun bpm(): Float }
+
+private const val FRAME = 1024 // samples per analysed block
+
+class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
     private var lastBeat = 0L
+    private var seen = 0L
+    private var onset = false
+    private val x = FloatArray(FRAME)
+    private val ev = AudioEvent(TarsosDSPAudioFormat(rate.toFloat(), 16, 1, true, false)).also { it.floatBuffer = x }
+    // 0.3 = TarsosDSP's default peak threshold; it keeps the compressed-kick test at 8 beats in 4 s (7 at 0.5, 12 at 0.2)
+    private val onsets = ComplexOnsetDetector(FRAME, 0.3).also { d -> d.setHandler { _, _ -> onset = true } }
     val gain = AutoGain()
+
+    // BPM from aubio, 0 until it has locked on (or when it is not available).
+    fun bpm() = tempo?.bpm() ?: 0f
 
     fun feed(b: ShortArray, n: Int, now: Long): Audio {
         var s = 0.0
-        for (i in 0 until n) { val x = b[i] / 32768.0; s += x * x }
+        for (i in 0 until n) { val v = b[i] / 32768.0; s += v * v }
         val r = sqrt(s / n).toFloat()
         fun band(k: Float, vararg f: Int) = k * f.sumOf { goertzel(b, n, it).toDouble() }.toFloat()
         val bass = band(1f, 60, 120, 200)
-        // Mastered music is compressed, so overall rms barely moves on a kick; the bass band still jumps. Either counts.
-        val beat = now - lastBeat > 250 && r > 0.01f && (r > avg * 1.5f || bass > bassAvg * 1.4f && bass > 0.02f)
-        avg = avg * 0.96f + r * 0.04f
-        bassAvg = bassAvg * 0.96f + bass * 0.04f
+        // Both detectors want whole blocks and must see every one, so a short read is skipped.
+        var hit = false
+        if (n == FRAME) {
+            for (i in 0 until n) x[i] = b[i] / 32768f
+            seen += n
+            ev.setBytesProcessed(seen * 2) // 16-bit mono; the detector's inter-onset check reads the time stamp
+            onset = false
+            onsets.process(ev)
+            hit = onset
+            if (tempo?.feed(x) == true) hit = true
+        }
+        val beat = hit && now - lastBeat > 250 && r > 0.01f
         if (beat) lastBeat = now
         return Audio(r, bass, band(2f, 500, 1000, 2000), band(4f, 4000, 8000, 12000), beat, gain.norm(r, now))
     }

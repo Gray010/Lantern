@@ -15,7 +15,9 @@ android {
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = run
         versionName = "3.2.$run"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // aubio (native) for the phones that matter
     }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
 
     // shortcut: key + passwords committed (private repo, personal app); move to GitHub secrets if the repo ever goes public
     signingConfigs {
