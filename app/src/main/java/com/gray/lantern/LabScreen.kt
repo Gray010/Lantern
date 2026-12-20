@@ -3,6 +3,7 @@
 package com.gray.lantern
 
 import android.os.SystemClock
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -283,7 +284,7 @@ fun LabScreen(ble: Ble, store: Store) {
         T("Lab", 28, head = true)
         T("Experiments. Run one, then copy the log to Claude.", 13, Dim)
     }
-    Column(Modifier.fillMaxWidth().glass().padding(vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().glass().animateContentSize(motion()).padding(vertical = 4.dp)) {
         EXPS.forEach { e ->
             val on = open == e.id
             Row(

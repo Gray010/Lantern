@@ -39,7 +39,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -137,8 +139,12 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
                 T(if (live) "Tap to disconnect" else "Tap to connect", 11, Cyan)
             }
             val on = runner.powered && live
+            val haptic = LocalHapticFeedback.current
             Box(
-                Modifier.size(56.dp).press({ runner.setPower(!runner.powered) })
+                Modifier.size(56.dp).press({
+                    haptic.performHapticFeedback(if (runner.powered) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                    runner.setPower(!runner.powered)
+                })
                     .shadow(if (on) 20.dp else 0.dp, CircleShape, ambientColor = Cyan, spotColor = Cyan)
                     .background(Brush.radialGradient(listOf(Cyan.copy(alpha = if (on) 0.35f else 0.1f), Cyan.copy(alpha = if (on) 0.08f else 0.03f))), CircleShape)
                     .border(1.dp, Cyan.copy(alpha = if (on) 0.6f else 0.25f), CircleShape)
