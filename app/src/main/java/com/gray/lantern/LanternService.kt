@@ -54,11 +54,13 @@ class LanternService : Service() {
             SCREEN -> "screen colour"
             else -> m ?: ""
         }
-        return Notification.Builder(this, "lantern")
+        val nb = Notification.Builder(this, "lantern")
             .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle("Lantern: $what running")
             .setContentText("Brightness ${runner.bright}%")
             .setOngoing(true)
+        if (!(application as LanternApp).store.notifControls) return nb.build()
+        return nb
             .addAction(act(PREV, "Previous mode", android.R.drawable.ic_media_previous, 1))
             .addAction(act(NEXT, "Next mode", android.R.drawable.ic_media_next, 2))
             .addAction(act(DOWN, "Brightness −", android.R.drawable.arrow_down_float, 3))

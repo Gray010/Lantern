@@ -34,6 +34,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -45,12 +46,15 @@ import androidx.compose.ui.unit.dp
 class Ui(
     val connect: () -> Unit, val startMode: (String) -> Unit, val startSync: () -> Unit,
     val pair: () -> Unit, val pickPhoto: () -> Unit, val openListenerSettings: () -> Unit, val listenerGranted: () -> Boolean, val setAutoSync: (Boolean) -> Unit,
+    val backup: () -> Unit, val restore: () -> Unit, val setShowLab: (Boolean) -> Unit,
 )
 
 class MainActivity : ComponentActivity() {
     private lateinit var ble: Ble
     private lateinit var runner: Runner
     private var pending: (() -> Unit)? = null
+    private var showLab by mutableStateOf(true) // held here so Settings can hide the Lab tab at once
+    private var gen by mutableIntStateOf(0) // bumped after a restore so the open screen re-reads the store
     private val askPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         if (it) ble.connect() else ble.note("Bluetooth permission denied")
     }
@@ -90,6 +94,26 @@ class MainActivity : ComponentActivity() {
         if (!granted(Manifest.permission.BLUETOOTH_CONNECT)) { ble.note("Connect first"); return }
         if (granted(Manifest.permission.POST_NOTIFICATIONS)) runner.startMode(name)
         else { pending = { runner.startMode(name) }; askNotif.launch(Manifest.permission.POST_NOTIFICATIONS) }
+    }
+
+    private val askBackup = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri == null) return@registerForActivityResult
+        runCatching { contentResolver.openOutputStream(uri, "wt")!!.use { it.write((application as LanternApp).store.exportAll().toByteArray()) } }
+            .onSuccess { ble.note("Backup saved") }.onFailure { ble.note("Could not save the backup") }
+    }
+
+    private val askRestore = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@registerForActivityResult
+        val app = application as LanternApp
+        val m = runCatching { // 1 MB cap: a bigger file is not ours
+            val b = contentResolver.openInputStream(uri)!!.use { it.readNBytes(1_048_577) }
+            if (b.size > 1_048_576) null else decodeBackup(String(b))
+        }.getOrNull()
+        if (m == null) { ble.note("Not a Lantern backup"); return@registerForActivityResult }
+        app.store.importAll(m)
+        app.store.applyCmd(); ble.writeMode = app.store.writeMode; app.autoSync.enable(app.store.autoSync)
+        runner.reload(); showLab = app.store.showLab; gen++
+        ble.note("Restored backup")
     }
 
     private val askProjection = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -149,7 +173,10 @@ class MainActivity : ComponentActivity() {
             { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
             { app.art.granted() },
             { store.autoSync = it; app.autoSync.enable(it) },
+            { askBackup.launch("lantern-backup.json") }, { askRestore.launch(arrayOf("application/json", "*/*")) },
+            { store.showLab = it; showLab = it },
         )
+        showLab = store.showLab
         handle(intent)
         // saved strip: connect straight away so the controls are live by the time the screen is up
         if (savedInstanceState == null && store.connectOnOpen && !ble.connected && granted(Manifest.permission.BLUETOOTH_CONNECT)) ble.connect()
@@ -161,9 +188,9 @@ class MainActivity : ComponentActivity() {
                         surface = Color(0xFF1B1340), onSurface = Frost, outline = Edge,
                     ),
                 ) {
-                    var tab by remember { mutableIntStateOf(0) }
+                    var tab by remember { mutableIntStateOf(store.startTab.takeIf { it != 3 || showLab } ?: 0) }
                     Backdrop {
-                        key(tab) {
+                        key(tab, gen) {
                             Column(
                                 Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding()
                                     .padding(16.dp, 18.dp, 16.dp, 100.dp),
@@ -178,7 +205,7 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                        NavBar(tab, { tab = it }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp, 0.dp, 16.dp, 12.dp))
+                        NavBar(tab, (0..4).filter { it != 3 || showLab }, { tab = it }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp, 0.dp, 16.dp, 12.dp))
                     }
                 }
             }

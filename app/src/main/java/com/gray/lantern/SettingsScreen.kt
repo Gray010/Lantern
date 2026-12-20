@@ -47,6 +47,11 @@ fun SettingsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
         var drops by remember { mutableStateOf(store.drops) }
         var autoSync by remember { mutableStateOf(store.autoSync) }
         var art by remember { mutableStateOf(store.artPal) }
+        var onConn by remember { mutableStateOf(store.onConnect) }
+        var startTab by remember { mutableIntStateOf(store.startTab) }
+        var showLab by remember { mutableStateOf(store.showLab) }
+        var nc by remember { mutableStateOf(store.notifControls) }
+        var tileAct by remember { mutableStateOf(store.tileAction) }
         var confirm by remember { mutableStateOf(false) }
         var step by remember { mutableIntStateOf(0) } // Find pin order: 0 = idle, else the slot being shown (1..3)
         var seen by remember { mutableStateOf("") }
@@ -115,6 +120,32 @@ fun SettingsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
             T("Takes effect the next time a mode or sync starts.", 11, Dim)
         }
 
+        Cap("STARTUP")
+        Glass {
+            T("When the strip connects", 13)
+            Choice(listOf("Restore colour" to "restore", "Restore + turn on" to "on", "Do nothing" to "none"), onConn) { onConn = it; store.onConnect = it }
+            T("Open on tab", 13)
+            Choice(TABS.mapIndexed { i, t -> t.first to i }, startTab) { startTab = it; store.startTab = it }
+            SetRow("Show Lab tab", "Hides the Lab tab from the bar", showLab) { showLab = it; ui.setShowLab(it) }
+        }
+
+        Cap("NOTIFICATION & TILE")
+        Glass {
+            SetRow("Notification controls", "Buttons and media style on the running notification. Takes effect the next time a mode starts.", nc) { nc = it; store.notifControls = it }
+            T("Tile tap", 13)
+            Choice(listOf("Power" to "power", "Last mode" to "last"), tileAct) { tileAct = it; store.tileAction = it }
+            T("Last mode starts (or stops) the last evening mode you ran; with none yet it opens the app.", 11, Dim)
+        }
+
+        Cap("BACKUP & RESTORE")
+        Glass {
+            T("Saves every setting, scene, preset, palette, sync mode and the saved strip to a file you choose. Restore replaces all of them.", 12, Dim)
+            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+                Pill("Back up", false, { ui.backup() }, Modifier.weight(1f))
+                Pill("Restore", false, { ui.restore() }, Modifier.weight(1f))
+            }
+        }
+
         Cap("RESET")
         Glass {
             T("Resets this page only. Saved strip, scenes, presets and palettes are kept.", 12, Dim)
@@ -122,7 +153,7 @@ fun SettingsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
                 if (!confirm) confirm = true
                 else {
                     store.resetSettings(); ui.setAutoSync(false); runner.useArt(false)
-                    store.applyCmd(); ble.writeMode = store.writeMode; repush(); ver++
+                    ui.setShowLab(true); store.applyCmd(); ble.writeMode = store.writeMode; repush(); ver++
                 }
             }, Modifier.fillMaxWidth())
         }

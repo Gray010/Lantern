@@ -233,9 +233,10 @@ val TABS = listOf(
 
 // Floating pill bar.
 @Composable
-fun NavBar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun NavBar(tab: Int, tabs: List<Int>, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().height(72.dp).glass(36, Frost.copy(alpha = 0.16f), fill = Frost.copy(alpha = 0.09f)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TABS.forEachIndexed { i, (label, icon) ->
+        tabs.forEach { i ->
+            val (label, icon) = TABS[i]
             val on = i == tab
             val shape = RoundedCornerShape(30.dp)
             Column(

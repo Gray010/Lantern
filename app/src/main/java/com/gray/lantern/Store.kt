@@ -13,6 +13,38 @@ private val DEFAULT_FADE = listOf("#ff7a1a", "#ff3d5e", "#9b5cff", "#ffb347")
 
 val FORMATS = listOf("00/00", "07/10", "07/20")
 
+const val ON_CONNECT = "restore"
+val ON_CONNECTS = listOf("restore", "on", "none")
+
+// Backup file: {"app":"lantern","v":1,"prefs":{key:{"t":s|i|b|f|l,"v":value}}}. Anything that does not match exactly is rejected.
+fun encodeBackup(all: Map<String, *>): String {
+    val prefs = JSONObject()
+    all.forEach { (k, v) ->
+        val t = when (v) { is String -> "s"; is Int -> "i"; is Boolean -> "b"; is Float -> "f"; is Long -> "l"; else -> return@forEach }
+        prefs.put(k, JSONObject().put("t", t).put("v", if (v is Float) v.toDouble() else v))
+    }
+    return JSONObject().put("app", "lantern").put("v", 1).put("prefs", prefs).toString()
+}
+
+fun decodeBackup(text: String): Map<String, Any>? = runCatching {
+    val o = JSONObject(text)
+    if (o.optString("app") != "lantern" || o.optInt("v", -1) != 1) return null
+    val prefs = o.getJSONObject("prefs")
+    val out = HashMap<String, Any>()
+    for (k in prefs.keys()) {
+        val e = prefs.getJSONObject(k); val v = e.get("v")
+        out[k] = when (e.getString("t")) {
+            "s" -> v as? String
+            "i" -> v as? Int
+            "b" -> v as? Boolean
+            "f" -> (v as? Number)?.toFloat()
+            "l" -> (v as? Number)?.takeIf { it is Int || it is Long }?.toLong()
+            else -> null
+        } ?: return null
+    }
+    out
+}.getOrNull()
+
 data class Scene(val name: String, val color: String, val bright: Int, val mode: String)
 
 class Store(private val p: SharedPreferences) {
@@ -37,9 +69,20 @@ class Store(private val p: SharedPreferences) {
     var idleMin: Int get() = p.getInt("idleMin", 5); set(v) = p.edit().putInt("idleMin", v).apply() // 0 = never
     var modeRate: Int get() = p.getInt("modeRate", 10); set(v) = p.edit().putInt("modeRate", v).apply() // evening-mode frames per second
     var syncRate: Int get() = p.getInt("syncRate", 20); set(v) = p.edit().putInt("syncRate", v).apply() // mic / phone sync sends per second
+    var onConnect: String get() = p.getString("onConnect", null)?.takeIf { it in ON_CONNECTS } ?: ON_CONNECT; set(v) = p.edit().putString("onConnect", v).apply()
+    var startTab: Int get() = p.getInt("startTab", 0).coerceIn(0, 4); set(v) = p.edit().putInt("startTab", v).apply()
+    var showLab: Boolean get() = p.getBoolean("showLab", true); set(v) = p.edit().putBoolean("showLab", v).apply()
+    var notifControls: Boolean get() = p.getBoolean("notifControls", true); set(v) = p.edit().putBoolean("notifControls", v).apply()
+    var tileAction: String get() = p.getString("tileAction", null)?.takeIf { it == "last" } ?: "power"; set(v) = p.edit().putString("tileAction", v).apply() // "power" or "last"
+    var lastMode: String get() = p.getString("lastMode", null) ?: ""; set(v) = p.edit().putString("lastMode", v).apply() // last evening mode started, for the tile
+    fun exportAll() = encodeBackup(p.all)
+    fun importAll(m: Map<String, Any>) = p.edit().apply {
+        clear()
+        m.forEach { (k, v) -> when (v) { is String -> putString(k, v); is Int -> putInt(k, v); is Boolean -> putBoolean(k, v); is Float -> putFloat(k, v); is Long -> putLong(k, v) } }
+    }.commit()
     fun applyCmd() { Cmd.pins = pins; fmt.split("/").let { Cmd.fmt1 = it[0].toInt(16); Cmd.fmt7 = it[1].toInt(16) } }
     // Only the keys the Settings page owns (autoSync and artPal are reset through Ui / Runner so their listeners follow).
-    fun resetSettings() = p.edit().remove("pins").remove("fmt").remove("writeMode").remove("idleMin").remove("modeRate").remove("syncRate").remove("connectOnOpen").remove("drops").apply()
+    fun resetSettings() = p.edit().remove("pins").remove("fmt").remove("writeMode").remove("idleMin").remove("modeRate").remove("syncRate").remove("connectOnOpen").remove("drops").remove("onConnect").remove("startTab").remove("showLab").remove("notifControls").remove("tileAction").apply()
     var drops: Boolean get() = p.getBoolean("drops", false); set(v) = p.edit().putBoolean("drops", v).apply()
     var autoSync: Boolean get() = p.getBoolean("autoSync", false); set(v) = p.edit().putBoolean("autoSync", v).apply()
     var artPal: Boolean get() = p.getBoolean("artPal", false); set(v) = p.edit().putBoolean("artPal", v).apply()
