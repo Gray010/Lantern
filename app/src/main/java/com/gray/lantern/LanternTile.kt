@@ -16,13 +16,14 @@ class LanternTile : TileService() {
     override fun onClick() {
         val app = application as LanternApp
         if (checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) { openApp(); return }
-        if (!app.ble.connected) app.runner.connectAndPowerOn() else app.runner.setPower(!app.runner.powered)
+        // the link may have been dropped while idle with the strip still on, so toggle the last known state either way
+        if (!app.ble.connected) app.runner.connectAndSetPower(!app.runner.powered) else app.runner.setPower(!app.runner.powered)
         refresh()
     }
 
     private fun refresh() {
         val app = application as LanternApp
-        qsTile?.apply { state = if (app.ble.connected && app.runner.powered) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE; updateTile() }
+        qsTile?.apply { state = if (app.runner.powered) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE; updateTile() }
     }
 
     @Suppress("DEPRECATION") // the Intent overload is the only one before API 34

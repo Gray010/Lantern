@@ -28,6 +28,13 @@ android {
     }
     buildTypes {
         debug { signingConfig = signingConfigs.getByName("lantern") }
+        // what CI ships: R8-shrunk, not debuggable (Compose runs much slower in debug); same key, so it installs over the debug build
+        release {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.getByName("lantern")
+        }
     }
 
     compileOptions {

@@ -11,6 +11,7 @@ import android.media.AudioManager
 import android.media.AudioPlaybackConfiguration
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 
 // Watches phone playback while the process is alive (app open or service running): offers to start sync when music starts,
 // and stops a phone-audio or auto-started sync 10 s after playback ends.
@@ -19,6 +20,7 @@ class AutoSync(private val app: LanternApp) {
     private val h = Handler(Looper.getMainLooper())
     private var playing = false
     private var on = false
+    private var offeredAt = -OFFER_GAP
     private val stopper = Runnable {
         val r = app.runner
         if (r.running == MIC && (r.phoneSource || r.autoStarted)) r.stop() // stop() puts the saved colour back
@@ -47,6 +49,9 @@ class AutoSync(private val app: LanternApp) {
         if (app.visible && app.store.source == "mic" && app.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
             r.autoStarted = true; r.startSync(); return
         }
+        val now = SystemClock.elapsedRealtime()
+        if (now - offeredAt < OFFER_GAP) return // play/pause flips would otherwise ping on every track
+        offeredAt = now
         val nm = app.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("lantern.auto", "Music detected", NotificationManager.IMPORTANCE_HIGH))
         val tap = PendingIntent.getActivity(
@@ -54,7 +59,9 @@ class AutoSync(private val app: LanternApp) {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         nm.notify(2, android.app.Notification.Builder(app, "lantern.auto")
-            .setSmallIcon(android.R.drawable.ic_dialog_info).setContentTitle("Music playing — tap to start sync")
+            .setSmallIcon(R.drawable.ic_tile).setContentTitle("Music playing — tap to start sync")
             .setContentIntent(tap).setAutoCancel(true).build())
     }
+
+    private companion object { const val OFFER_GAP = 15 * 60_000L }
 }

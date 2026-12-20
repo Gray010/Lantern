@@ -55,7 +55,7 @@ class LanternService : Service() {
             else -> m ?: ""
         }
         return Notification.Builder(this, "lantern")
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_tile)
             .setContentTitle("Lantern: $what running")
             .setContentText("Brightness ${runner.bright}%")
             .setOngoing(true)

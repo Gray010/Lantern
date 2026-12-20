@@ -1,6 +1,7 @@
 package com.gray.lantern
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothGattCallback
@@ -16,7 +17,10 @@ import android.bluetooth.BluetoothGattDescriptor
 import android.bluetooth.BluetoothManager
 import android.bluetooth.BluetoothProfile
 import android.bluetooth.BluetoothStatusCodes
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -35,9 +39,36 @@ data class BleStats(
     val rssi: Int = 0, val reconnects: Int = 0, val lastHex: String = "",
 )
 
+// Pure write queue (no Android, so QueueTest runs on the JVM): one write in flight, latest value per key wins, one retry.
+class WriteQueue {
+    private val q = LinkedHashMap<String, ByteArray>()
+    var inFlight: ByteArray? = null; private set
+    var inFlightKey = ""; private set
+    private var tries = 0
+
+    fun add(key: String, v: ByteArray) { q[key] = v }
+
+    // The next value to write, or null when one is in flight or nothing is queued.
+    fun next(): ByteArray? {
+        if (inFlight != null || q.isEmpty()) return null
+        inFlightKey = q.keys.first()
+        return q.remove(inFlightKey).also { inFlight = it; tries = 0 }
+    }
+
+    // Outcome of the write in flight: returns the value to write again (first failure only), else null and the slot is free.
+    fun done(ok: Boolean, canRetry: Boolean = true): ByteArray? {
+        val v = inFlight ?: return null
+        if (!ok && tries == 0 && canRetry) { tries++; return v }
+        inFlight = null
+        return null
+    }
+
+    fun drop() { inFlight = null } // link lost: forget the write in flight, keep the queued values for the reconnect
+}
+
 // All GATT work runs on the main thread: callbacks are posted to [h], so the queue needs no locks.
 @SuppressLint("MissingPermission") // MainActivity asks for BLUETOOTH_CONNECT before connect()
-class Ble(private val ctx: Context) {
+class Ble(private val ctx: Context, private val visible: () -> Boolean) {
     companion object {
         const val MAC = "BE:69:D7:21:C3:03"
         val SVC: UUID = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb")
@@ -66,14 +97,15 @@ class Ble(private val ctx: Context) {
 
     private var gatt: BluetoothGatt? = null
     private var ch: BluetoothGattCharacteristic? = null
-    private var wanted = false // user wants to stay connected
-    private var retries = 0
+    private var wanted = false // user wants to stay connected; reconnects are left to the OS (autoConnect) until disconnect()
+    private var wantFast = false // music or screen sync: ask for the short connection interval
     // lifetime counters for [stats] (the send-rate test resets the ones above)
     private var started = 0; private var startedMark = 0; private var okTotal = 0; private var failTotal = 0
     private var delayEma = 0f; private var rssiDbm = 0; private var reconnects = 0; private var lastHex = ""; private var ticks = 0
+    // runs only while connected and the app is on screen; MainActivity.onStart calls retick()
     private val tick = object : Runnable {
         override fun run() {
-            if (!connected) return
+            if (!connected || !visible()) return
             stats = BleStats(started - startedMark, okTotal, failTotal, delayEma.roundToInt(), rssiDbm, reconnects, lastHex)
             startedMark = started
             if (++ticks % 2 == 0) gatt?.readRemoteRssi() // every 2 s
@@ -81,10 +113,7 @@ class Ble(private val ctx: Context) {
         }
     }
 
-    // write queue: one write in flight, latest value per key wins, one retry
-    private val q = LinkedHashMap<String, ByteArray>()
-    private var inFlight: ByteArray? = null
-    private var tries = 0
+    private val wq = WriteQueue()
     private var t0 = 0L
     private val timeout = Runnable { finish(false, "timeout") }
 
@@ -93,11 +122,34 @@ class Ble(private val ctx: Context) {
         if (log.size > 300) log.removeAt(log.lastIndex)
     }
 
+    init {
+        // Bluetooth off: drop the link but keep [wanted]; back on: reconnect without a tap.
+        ctx.registerReceiver(object : BroadcastReceiver() {
+            override fun onReceive(c: Context, i: Intent) {
+                when (i.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                    BluetoothAdapter.STATE_TURNING_OFF, BluetoothAdapter.STATE_OFF -> if (gatt != null) {
+                        gatt?.close(); gatt = null; reset()
+                        state = if (wanted) "Bluetooth is off. Will reconnect when it is back on." else "Bluetooth is off"
+                    }
+                    BluetoothAdapter.STATE_ON -> if (wanted && gatt == null) adapter?.let { open(it.getRemoteDevice(MAC), auto = true) }
+                }
+            }
+        }, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), Context.RECEIVER_NOT_EXPORTED)
+    }
+
     fun connect() {
         val a = adapter
         if (a == null || !a.isEnabled) { state = "Bluetooth is off. Turn it on, then tap Connect."; return }
-        wanted = true; retries = 0
+        wanted = true
         open(a.getRemoteDevice(MAC))
+    }
+
+    fun retick() { h.removeCallbacks(tick); if (connected && visible()) h.post(tick) }
+
+    // Short connection interval for music/screen sync (lower latency), balanced otherwise (less radio time).
+    fun fast(on: Boolean) {
+        wantFast = on
+        if (connected) gatt?.requestConnectionPriority(if (on) BluetoothGatt.CONNECTION_PRIORITY_HIGH else BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
     }
 
     fun disconnect() {
@@ -107,24 +159,24 @@ class Ble(private val ctx: Context) {
         reset(); state = "Disconnected"
     }
 
-    fun send(key: String, bytes: ByteArray) { q[key] = bytes; pump() }
+    fun send(key: String, bytes: ByteArray) { wq.add(key, bytes); pump() }
 
-    private fun open(d: BluetoothDevice) {
-        state = if (retries == 0) "Connecting…" else "Lost connection, retry $retries/5…"
+    // auto = true: the OS reconnects whenever the strip is in range, with no retry limit and little radio use.
+    private fun open(d: BluetoothDevice, auto: Boolean = false) {
+        state = if (auto) "Lost connection, reconnecting when in range…" else "Connecting…"
         gatt?.close()
-        gatt = d.connectGatt(ctx, false, cb, BluetoothDevice.TRANSPORT_LE)
+        gatt = d.connectGatt(ctx, auto, cb, BluetoothDevice.TRANSPORT_LE)
     }
 
     private fun reset() {
         h.removeCallbacks(timeout)
-        ch = null; connected = false; inFlight = null; descBusy = false; descQ.clear()
+        ch = null; connected = false; wq.drop(); descBusy = false; descQ.clear()
     }
 
     private fun pump() {
-        if (inFlight != null || descBusy || q.isEmpty() || ch == null) return
-        val k = q.keys.first()
-        val v = q.remove(k)!!
-        inFlight = v; tries = 0; sent++; started++; lastHex = Cmd.hex(v)
+        if (descBusy || ch == null) return
+        val v = wq.next() ?: return
+        sent++; started++; lastHex = Cmd.hex(v)
         write(v)
     }
 
@@ -144,18 +196,15 @@ class Ble(private val ctx: Context) {
 
     private fun finish(success: Boolean, why: String) {
         h.removeCallbacks(timeout)
-        val v = inFlight ?: return
-        when {
-            success -> {
-                val d = SystemClock.elapsedRealtime() - t0
-                ok++; okTotal++; latencySum += d
-                delayEma = if (delayEma == 0f) d.toFloat() else delayEma * 0.9f + d * 0.1f
-                note("→ ${Cmd.hex(v)}")
-            }
-            tries == 0 && ch != null -> { tries++; write(v); return }
-            else -> { failed++; failTotal++; note("✗ ${Cmd.hex(v)} ($why)") }
-        }
-        inFlight = null
+        val v = wq.inFlight ?: return
+        val key = wq.inFlightKey
+        wq.done(success, ch != null)?.let { write(it); return }
+        if (success) {
+            val d = SystemClock.elapsedRealtime() - t0
+            ok++; okTotal++; latencySum += d
+            delayEma = if (delayEma == 0f) d.toFloat() else delayEma * 0.9f + d * 0.1f
+            if (key != "c" && key != "rate") note("→ ${Cmd.hex(v)}") // colour and rate-test writes come at up to 20/s; the stats panel shows the last one
+        } else { failed++; failTotal++; note("✗ ${Cmd.hex(v)} ($why)") }
         pump()
     }
 
@@ -175,7 +224,7 @@ class Ble(private val ctx: Context) {
 
     private fun nextDesc() {
         val g = gatt ?: return
-        if (inFlight != null) { h.postDelayed(::nextDesc, 100); return }
+        if (wq.inFlight != null) { h.postDelayed(::nextDesc, 100); return }
         val c = descQ.removeFirstOrNull() ?: run { descBusy = false; pump(); return }
         g.setCharacteristicNotification(c, true)
         val d = c.getDescriptor(CCCD) ?: return nextDesc()
@@ -202,14 +251,8 @@ class Ble(private val ctx: Context) {
                     return@post
                 }
                 reset()
-                if (wanted && retries < 5) {
-                    retries++; reconnects++
-                    state = "Lost connection, retry $retries/5…"
-                    h.postDelayed({ if (wanted) open(g.device) }, 1000L * retries)
-                } else {
-                    wanted = false
-                    state = "Disconnected (code $status). Tap Connect."
-                }
+                if (wanted && adapter?.isEnabled == true) { reconnects++; open(g.device, auto = true) }
+                else if (!wanted) state = "Disconnected (code $status). Tap Connect."
             }
         }
 
@@ -221,12 +264,13 @@ class Ble(private val ctx: Context) {
                 }
                 val c = g.getService(SVC)?.getCharacteristic(CHR)
                 if (c == null) { state = "Connected, but no FFF3 found"; note("No FFF0/FFF3 on this device"); return@post }
-                ch = c; connected = true; retries = 0
+                ch = c; connected = true
                 state = "Connected"
                 note("Connected. FFF3: ${props(c.properties)}")
+                if (wantFast) fast(true)
                 onConnected()
                 pump()
-                h.removeCallbacks(tick); h.post(tick)
+                retick()
             }
         }
 

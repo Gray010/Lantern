@@ -20,7 +20,8 @@ class Art(private val app: LanternApp) {
     private val msm = app.getSystemService(MediaSessionManager::class.java)
     private val comp = ComponentName(app, ArtListener::class.java)
     private val h = Handler(Looper.getMainLooper())
-    private val hooked = HashSet<MediaSession.Token>()
+    private val hooked = HashMap<MediaSession.Token, MediaController>()
+    private val sessions = MediaSessionManager.OnActiveSessionsChangedListener { hook(it.orEmpty()) }
     private var listening = false
     private val cb = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = update(metadata)
@@ -31,14 +32,24 @@ class Art(private val app: LanternApp) {
     fun start() {
         if (!app.store.artPal || !granted()) return
         runCatching {
-            if (!listening) { msm.addOnActiveSessionsChangedListener({ hook(it.orEmpty()) }, comp, h); listening = true }
+            if (!listening) { msm.addOnActiveSessionsChangedListener(sessions, comp, h); listening = true }
             hook(msm.getActiveSessions(comp))
         }
     }
 
-    private fun hook(cs: List<MediaController>) = cs.forEach { c ->
-        if (hooked.add(c.sessionToken)) c.registerCallback(cb, h)
-        update(c.metadata)
+    fun stop() {
+        if (listening) { msm.removeOnActiveSessionsChangedListener(sessions); listening = false }
+        hook(emptyList())
+    }
+
+    // Follows the active sessions: callbacks on ended sessions are removed, so their controllers are not kept.
+    private fun hook(cs: List<MediaController>) {
+        val now = cs.associateBy { it.sessionToken }
+        hooked.keys.filter { it !in now }.forEach { hooked.remove(it)?.unregisterCallback(cb) }
+        now.forEach { (t, c) ->
+            if (hooked.putIfAbsent(t, c) == null) c.registerCallback(cb, h)
+            update(c.metadata)
+        }
     }
 
     private fun update(md: MediaMetadata?) {

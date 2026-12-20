@@ -16,6 +16,7 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,7 +57,10 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     var autoName by mutableStateOf(""); private set // preset Auto is using right now
     var autoStarted = false // sync was started by AutoSync (it may also stop it)
     var phoneSource = false; private set
-    private var pendingOn = false // tile asked for power on before the strip was connected
+    private var pendingPower: Boolean? = null // tile asked for on/off before the strip was connected
+    private val main = Handler(Looper.getMainLooper())
+    // Evening modes tick on a timer; without this the CPU sleeps with the screen off and the light freezes (Sunset would not end on time).
+    private val wake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lantern:mode").apply { setReferenceCounted(false) }
     var syncMode by mutableStateOf(pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0])
     var powered by mutableStateOf(true); private set // what the strip is really doing, for the On/Off button
     var projReq: Pair<Int, Intent>? = null // projection result handed to the service
@@ -68,7 +72,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         ble.onConnected = {
             if (running == null) sendSaved()
             else { last = -1; ble.send("b", Cmd.bright(store.bright)) }
-            if (pendingOn) { pendingOn = false; setPower(true) }
+            pendingPower?.let { pendingPower = null; setPower(it) }
+            (app as LanternApp).checkIdle() // a tile tap connects from the background
         }
     }
 
@@ -89,7 +94,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         LanternTile.update(app as LanternApp)
     }
 
-    fun connectAndPowerOn() { pendingOn = true; ble.connect() }
+    fun connectAndSetPower(on: Boolean) { pendingPower = on; powered = on; ble.connect() }
 
     fun changeBright(v: Int) { bright = v; store.bright = v; ble.send("b", Cmd.bright(v)) }
 
@@ -101,7 +106,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     fun useArt(on: Boolean) {
         store.artPal = on
-        if (on) (app as LanternApp).art.start() else { art = null; refreshPal() }
+        if (on) (app as LanternApp).art.start() else { (app as LanternApp).art.stop(); art = null; refreshPal() }
     }
 
     // What a scene should remember: "" (static colour), "evening:Candle" or "sync:Pulse".
@@ -136,6 +141,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         running = name; last = -1; startedAt = SystemClock.elapsedRealtime()
         if (!powered) setPower(true)
         ble.send("b", Cmd.bright(store.bright))
+        ble.fast(io) // io = music or screen sync
+        if (io) wake.release() else wake.acquire(12 * 3_600_000L) // shortcut: 12 h cap, so a forgotten Candle cannot hold the CPU for days
         job = scope.launch(if (io) Dispatchers.IO else Dispatchers.Main, block = body)
         app.startForegroundService(Intent(app, LanternService::class.java)) // reads [running] for the service type
     }
@@ -143,11 +150,13 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     // restore = false when the mode already switched the strip off itself (Sunset end).
     fun stop(restore: Boolean = true) {
         job?.cancel(); job = null
+        wake.release(); ble.fast(false)
         if (running != null) {
             running = null; live = LiveState(); autoName = ""; autoStarted = false; phoneSource = false
             app.stopService(Intent(app, LanternService::class.java))
             if (restore) sendSaved()
         }
+        (app as LanternApp).checkIdle()
     }
 
     fun startMode(name: String) {
@@ -207,6 +216,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             val picker = AutoPicker(); var chosen = PRESETS.first { it.name == picker.current }
             var autoAt = SystemClock.elapsedRealtime() + 8000
             var sumL = 0f; var sumB = 0f; var sumM = 0f; var sumT = 0f; var cnt = 0
+            var posted = -1
             rec.startRecording()
             try {
                 while (isActive) {
@@ -233,8 +243,10 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val frame = syncFrame(if (auto) chosen else syncMode, st, a.copy(beat = beat), palRgb, dt, trim)
                     val c = if (now < burstUntil) WHITE else frame
                     beat = false
-                    val ls = lt.frame(now, a, packRgb(c), (a.level * trim).coerceIn(0f, 1f), st.quiet, an.gain.peak)
-                    withContext(Dispatchers.Main) { push(c); autoName = if (auto) chosen.name else ""; if (ls != null) live = ls }
+                    val k = packRgb(c); val nm = if (auto) chosen.name else ""
+                    val ls = lt.frame(now, a, k, (a.level * trim).coerceIn(0f, 1f), st.quiet, an.gain.peak)
+                    // hop to main only on change; the running check drops a post that lands after stop() restored the saved colour
+                    if (k != posted || ls != null || nm != autoName) { posted = k; main.post { if (running == MIC) { push(c); autoName = nm; if (ls != null) live = ls } } }
                 }
             } finally {
                 rec.stop(); rec.release()
@@ -257,7 +269,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             val reader = ImageReader.newInstance(w, h, PixelFormat.RGBA_8888, 2)
             val vd = mp.createVirtualDisplay("lantern", w, h, dm.densityDpi, DisplayManager.VIRTUAL_DISPLAY_FLAG_AUTO_MIRROR, reader.surface, null, null)
             val px = IntArray(w * h); val lt = LiveTracker("Screen ${w}x$h")
-            var cur: FloatArray? = null
+            var cur: FloatArray? = null; var posted = -1
             try {
                 while (isActive) {
                     delay(66)
@@ -271,8 +283,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     } finally { img.close() }
                     val c = screenColor(px).let { n -> cur?.let { mix(it, n, 0.35f) } ?: n }
                     cur = c
-                    val ls = lt.frame(SystemClock.elapsedRealtime(), Audio(0f, 0f, 0f, 0f, false), packRgb(c), 1f, 0f, 1f)
-                    withContext(Dispatchers.Main) { push(c); if (ls != null) live = ls }
+                    val k = packRgb(c)
+                    val ls = lt.frame(SystemClock.elapsedRealtime(), Audio(0f, 0f, 0f, 0f, false), k, 1f, 0f, 1f)
+                    if (k != posted || ls != null) { posted = k; main.post { if (running == SCREEN) { push(c); if (ls != null) live = ls } } }
                 }
             } finally {
                 vd.release(); reader.close()

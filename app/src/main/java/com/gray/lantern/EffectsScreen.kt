@@ -100,8 +100,8 @@ fun EffectsScreen(store: Store, runner: Runner, ui: Ui) {
     T("Evening effects", 28, head = true)
 
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(runner.running) { while (true) { now = SystemClock.elapsedRealtime(); delay(1000) } }
     val run = runner.running
+    LaunchedEffect(run) { while (run == "Sunset") { now = SystemClock.elapsedRealtime(); delay(1000) } } // only Sunset shows a countdown
     val name = when (run) { null -> "Nothing running"; MIC -> "Music sync"; else -> run }
     val total = store.sunsetMin * 60_000L
     val elapsed = (now - runner.startedAt).coerceAtLeast(0)
