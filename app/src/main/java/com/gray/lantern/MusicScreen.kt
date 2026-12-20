@@ -205,25 +205,6 @@ fun MusicScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
 
     if (sel.name == AUTO.name) T(if (runner.autoName.isEmpty()) "Auto listens for 8 s, then picks a mode." else "Auto chose: ${runner.autoName}", 12, Cyan)
 
-    var drops by remember { mutableStateOf(store.drops) }
-    var autoSync by remember { mutableStateOf(store.autoSync) }
-    Glass {
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                T("Drop detection", 13)
-                T("White burst when the drop lands", 11, Dim)
-            }
-            Toggle(drops, "Drop detection") { drops = it; store.drops = it }
-        }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                T("Auto-start sync", 13)
-                T("Offers sync when music starts; stops 10 s after it ends", 11, Dim)
-            }
-            Toggle(autoSync, "Auto-start sync") { autoSync = it; ui.setAutoSync(it) }
-        }
-    }
-
     val stats = ble.stats
     Glass {
         Cap("AUDIO")

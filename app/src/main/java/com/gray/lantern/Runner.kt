@@ -57,6 +57,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     var autoStarted = false // sync was started by AutoSync (it may also stop it)
     var phoneSource = false; private set
     private var pendingPower: Boolean? = null // tile asked for on/off before the strip was connected
+    private var pendingMode: String? = null // tile asked for the last mode before the strip was connected
     private val main = Handler(Looper.getMainLooper())
     // Evening modes tick on a timer; without this the CPU sleeps with the screen off and the light freezes.
     private val wake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lantern:mode").apply { setReferenceCounted(false) }
@@ -69,9 +70,10 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     init {
         // runs for the activity and the tile alike; after a reconnect the strip may have lost colour and brightness
         ble.onConnected = {
-            if (running == null) sendSaved()
+            if (running == null) { if (store.onConnect != "none") sendSaved(); if (store.onConnect == "on" && pendingPower == null) setPower(true) }
             else { last = -1; ble.send("b", Cmd.bright(store.bright)) }
             pendingPower?.let { pendingPower = null; setPower(it) }
+            pendingMode?.let { pendingMode = null; runCatching { startMode(it) } }
             (app as LanternApp).checkIdle() // a tile tap connects from the background
         }
     }
@@ -94,6 +96,17 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     }
 
     fun connectAndSetPower(on: Boolean) { pendingPower = on; powered = on; ble.connect() }
+
+    fun connectAndStartMode(name: String) { pendingMode = name; ble.connect() }
+
+    // After a restore: re-read everything cached from the store and put the saved colour back.
+    fun reload() {
+        stop(); pendingPower = null; pendingMode = null
+        bright = store.bright; palette = store.syncPal
+        syncMode = pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0]
+        useArt(store.artPal); refreshPal()
+        if (ble.connected) sendSaved()
+    }
 
     fun changeBright(v: Int) { bright = v; store.bright = v; ble.send("b", Cmd.bright(v)) }
 
@@ -122,7 +135,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     }
 
     // Put the strip back to the user's saved static colour and brightness.
-    private fun sendSaved() {
+    fun sendSaved() {
         last = -1
         val c = rgbOf(store.color)
         ble.send("c", Cmd.color(c[0].toInt(), c[1].toInt(), c[2].toInt()))
@@ -159,6 +172,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     fun startMode(name: String) {
         if (name !in MODES) return // e.g. a scene saved with a mode that was since removed
+        store.lastMode = name
         val w = when (name) {
             "Candle" -> Wander(CANDLE, 0.35f, 0.35f)
             "Fireplace" -> Wander(FIRE, 0.5f, 0.6f)
@@ -166,10 +180,11 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             else -> null
         }
         val t0 = SystemClock.elapsedRealtime()
+        val ms = 1000L / store.modeRate // read once per start
         begin(name, {
             while (isActive) {
                 push(frame(name, w, (SystemClock.elapsedRealtime() - t0) / 1000f))
-                delay(100)
+                delay(ms)
             }
         })
     }
@@ -207,6 +222,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             }
             val buf = ShortArray(1024) // samples are analysed and dropped, never stored
             val an = Analyzer(rate); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
+            val gap = 1000L / store.syncRate // read once per start
             var beat = false; var lastSend = 0L
             val dd = DropDetector(); var burstUntil = 0L
             val picker = AutoPicker(); var chosen = PRESETS.first { it.name == picker.current }
@@ -233,7 +249,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                             autoAt = now + 8000; sumL = 0f; sumB = 0f; sumM = 0f; sumT = 0f; cnt = 0
                         }
                     }
-                    if (now - lastSend < 50) continue
+                    if (now - lastSend < gap) continue
                     val dt = (now - lastSend).coerceAtMost(100); lastSend = now
                     val trim = trimOf(store.psens)
                     val frame = syncFrame(if (auto) chosen else syncMode, st, a.copy(beat = beat), palRgb, dt, trim)
