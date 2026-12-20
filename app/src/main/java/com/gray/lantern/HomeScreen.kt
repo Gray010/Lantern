@@ -133,7 +133,7 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
                     .semantics { contentDescription = "Lantern, $link. Tap to ${if (live) "disconnect" else "connect"}" },
             ) {
                 T("Lantern", 24, head = true)
-                T("MELK-OA10 · $link", 12, Dim)
+                T("Strip …${store.mac.takeLast(5)} · $link", 12, Dim)
                 T(if (live) "Tap to disconnect" else "Tap to connect", 11, Cyan)
             }
             val on = runner.powered && live
@@ -146,6 +146,15 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
                 Alignment.Center,
             ) { Ico("M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0", 24.dp) }
         }
+        var onOpen by remember { mutableStateOf(store.connectOnOpen) }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                T("Connect when the app opens", 13)
+                T("Goes straight to the saved strip", 11, Dim)
+            }
+            Toggle(onOpen, "Connect when the app opens") { onOpen = it; store.connectOnOpen = it }
+        }
+        Pill("Pair a different strip", false, { ui.pair() }, Modifier.fillMaxWidth())
     }
 
     Box(Modifier.fillMaxWidth(), Alignment.Center) {

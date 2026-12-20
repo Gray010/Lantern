@@ -2,6 +2,12 @@ package com.gray.lantern
 
 import android.Manifest
 import android.app.NotificationManager
+import android.bluetooth.le.ScanFilter
+import android.companion.AssociationInfo
+import android.companion.AssociationRequest
+import android.companion.BluetoothLeDeviceFilter
+import android.companion.CompanionDeviceManager
+import android.content.IntentSender
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.ImageDecoder
@@ -11,6 +17,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -39,7 +46,7 @@ import androidx.compose.ui.unit.dp
 // What the screens can ask the activity to do (permissions and consent dialogs live here).
 class Ui(
     val connect: () -> Unit, val startMode: (String) -> Unit, val startSync: () -> Unit,
-    val pickPhoto: () -> Unit, val openListenerSettings: () -> Unit, val listenerGranted: () -> Boolean, val setAutoSync: (Boolean) -> Unit,
+    val pair: () -> Unit, val pickPhoto: () -> Unit, val openListenerSettings: () -> Unit, val listenerGranted: () -> Boolean, val setAutoSync: (Boolean) -> Unit,
 )
 
 class MainActivity : ComponentActivity() {
@@ -57,6 +64,23 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun granted(p: String) = checkSelfPermission(p) == PackageManager.PERMISSION_GRANTED
+
+    // The system's pairing dialog lists nearby BLE devices without BLUETOOTH_SCAN or location; the result arrives in onAssociationCreated.
+    private val askPair = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) {}
+    private fun pair() {
+        val req = AssociationRequest.Builder()
+            .addDeviceFilter(BluetoothLeDeviceFilter.Builder().setScanFilter(ScanFilter.Builder().build()).build())
+            .setSingleDevice(false).build()
+        getSystemService(CompanionDeviceManager::class.java).associate(req, mainExecutor, object : CompanionDeviceManager.Callback() {
+            override fun onAssociationPending(sender: IntentSender) { askPair.launch(IntentSenderRequest.Builder(sender).build()) }
+            override fun onAssociationCreated(info: AssociationInfo) {
+                val m = info.deviceMacAddress?.toString()?.uppercase() ?: return
+                ble.disconnect(); (application as LanternApp).store.mac = m
+                ble.note("Paired $m"); connect()
+            }
+            override fun onFailure(error: CharSequence?) { ble.note("Pairing cancelled${error?.let { ": $it" } ?: ""}") }
+        })
+    }
 
     private fun connect() {
         if (granted(Manifest.permission.BLUETOOTH_CONNECT)) ble.connect()
@@ -122,13 +146,15 @@ class MainActivity : ComponentActivity() {
         runner = app.runner
         val store = app.store
         val ui = Ui(
-            ::connect, ::startMode, ::startSync,
+            ::connect, ::startMode, ::startSync, ::pair,
             { askPhoto.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
             { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
             { app.art.granted() },
             { store.autoSync = it; app.autoSync.enable(it) },
         )
         handle(intent)
+        // saved strip: connect straight away so the controls are live by the time the screen is up
+        if (savedInstanceState == null && store.connectOnOpen && !ble.connected && granted(Manifest.permission.BLUETOOTH_CONNECT)) ble.connect()
         setContent {
             CompositionLocalProvider(LocalReduced provides reducedMotion()) {
                 MaterialTheme(

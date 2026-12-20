@@ -25,6 +25,9 @@ class Store(private val p: SharedPreferences) {
     var source: String // "mic", "phone" or "screen"; v3.1 stored a phoneAudio boolean
         get() = p.getString("source", null) ?: if (p.getBoolean("phoneAudio", true)) "phone" else "mic"
         set(v) = p.edit().putString("source", v).apply()
+    // The strip picked in the pairing dialog, saved so every later connect goes straight to it (no scan, no picker).
+    var mac: String get() = p.getString("mac", null) ?: Ble.DEFAULT_MAC; set(v) = p.edit().putString("mac", v).apply()
+    var connectOnOpen: Boolean get() = p.getBoolean("connectOnOpen", true); set(v) = p.edit().putBoolean("connectOnOpen", v).apply()
     var drops: Boolean get() = p.getBoolean("drops", false); set(v) = p.edit().putBoolean("drops", v).apply()
     var autoSync: Boolean get() = p.getBoolean("autoSync", false); set(v) = p.edit().putBoolean("autoSync", v).apply()
     var artPal: Boolean get() = p.getBoolean("artPal", false); set(v) = p.edit().putBoolean("artPal", v).apply()

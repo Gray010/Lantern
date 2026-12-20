@@ -68,9 +68,9 @@ class WriteQueue {
 
 // All GATT work runs on the main thread: callbacks are posted to [h], so the queue needs no locks.
 @SuppressLint("MissingPermission") // MainActivity asks for BLUETOOTH_CONNECT before connect()
-class Ble(private val ctx: Context, private val visible: () -> Boolean) {
+class Ble(private val ctx: Context, private val visible: () -> Boolean, private val mac: () -> String) {
     companion object {
-        const val MAC = "BE:69:D7:21:C3:03"
+        const val DEFAULT_MAC = "BE:69:D7:21:C3:03" // the first strip, used until another is paired
         val SVC: UUID = UUID.fromString("0000fff0-0000-1000-8000-00805f9b34fb")
         val CHR: UUID = UUID.fromString("0000fff3-0000-1000-8000-00805f9b34fb")
         val CCCD: UUID = UUID.fromString("00002902-0000-1000-8000-00805f9b34fb")
@@ -131,7 +131,7 @@ class Ble(private val ctx: Context, private val visible: () -> Boolean) {
                         gatt?.close(); gatt = null; reset()
                         state = if (wanted) "Bluetooth is off. Will reconnect when it is back on." else "Bluetooth is off"
                     }
-                    BluetoothAdapter.STATE_ON -> if (wanted && gatt == null) adapter?.let { open(it.getRemoteDevice(MAC), auto = true) }
+                    BluetoothAdapter.STATE_ON -> if (wanted && gatt == null) adapter?.let { open(it.getRemoteDevice(mac()), auto = true) }
                 }
             }
         }, IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED), Context.RECEIVER_NOT_EXPORTED)
@@ -141,7 +141,7 @@ class Ble(private val ctx: Context, private val visible: () -> Boolean) {
         val a = adapter
         if (a == null || !a.isEnabled) { state = "Bluetooth is off. Turn it on, then tap Connect."; return }
         wanted = true
-        open(a.getRemoteDevice(MAC))
+        open(a.getRemoteDevice(mac()))
     }
 
     fun retick() { h.removeCallbacks(tick); if (connected && visible()) h.post(tick) }

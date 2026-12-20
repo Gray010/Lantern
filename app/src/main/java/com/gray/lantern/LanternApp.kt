@@ -7,7 +7,7 @@ import android.os.Looper
 
 // One Ble, Store and Runner shared by the activity, the service and the tile.
 class LanternApp : Application() {
-    val ble by lazy { Ble(this) { visible } }
+    val ble by lazy { Ble(this, { visible }) { store.mac } }
     val store by lazy { Store(getSharedPreferences("lantern.v1", Context.MODE_PRIVATE)) }
     val runner by lazy { Runner(this, ble, store) }
     val art by lazy { Art(this) }
