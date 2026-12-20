@@ -46,6 +46,8 @@ class SmartTest {
         assertEquals("Spectrum", AutoPicker("Pulse").pick(100, 0.5f, 0.2f, 0.35f))
     }
 
+    @Test fun autoSkipsBeatFlashWithoutBeats() = assertTrue(AutoPicker("Pulse").pick(0, 0.95f, 0.3f, 0.15f) != "Beat flash")
+
     @Test fun autoDoesNotFlapOnSmallDifferences() {
         // Pulse is only slightly ahead of Beat flash here: whichever is current stays
         val s = autoScores(118, 0.62f, 0.55f, 0.1f)

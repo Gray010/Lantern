@@ -69,7 +69,7 @@ fun HueSatDialog(title: String, initial: String, onDone: (String) -> Unit, onDis
     var s by remember { mutableFloatStateOf(f[1]) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1B1340), titleContentColor = Frost, textContentColor = Frost,
+        containerColor = Raised, titleContentColor = Frost, textContentColor = Frost,
         confirmButton = { TextButton(onClick = { onDone(hsvHex(h, s)) }) { T("OK", 14, Cyan, bold = true) } },
         dismissButton = { TextButton(onClick = onDismiss) { T("Cancel", 14, Dim) } },
         title = { T(title, 18, head = true) },
@@ -116,7 +116,7 @@ fun EffectsScreen(store: Store, runner: Runner, ui: Ui) {
                     Alignment.BottomStart,
                 ) {
                     Column(
-                        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, c(0x07051A).copy(alpha = 0.85f)))).padding(12.dp, 22.dp, 12.dp, 10.dp),
+                        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Void.copy(alpha = 0.85f)))).padding(12.dp, 22.dp, 12.dp, 10.dp),
                     ) {
                         T(t.name, 15, head = true, maxLines = 1)
                         T(t.sub, 11, Frost.copy(alpha = 0.8f), maxLines = 1)

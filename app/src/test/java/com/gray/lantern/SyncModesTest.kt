@@ -61,14 +61,14 @@ class SyncModesTest {
         assertEquals(0.25f, trimOf(0), 0.02f)
     }
 
-    @Test fun flashPeaksAtOneAndDecaysToDark() {
+    @Test fun flashPeaksAtOneAndDecaysToGlow() {
         val m = PRESETS[2]
         val s = SyncState()
         val hit = syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, true), pal, 50, 1f)
         assertEquals(255f, hit.max(), 0.01f) // full on the beat
         var c = hit
         repeat(8) { c = syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) } // 400 ms
-        assertArrayEquals(floatArrayOf(0f, 0f, 0f), c, 0f)
+        assertEquals(0.15f * 0.5f * 255f, c.max(), 0.01f) // dim glow with music, not black
     }
 
     @Test fun flashSpeedLengthensDecay() {
@@ -78,7 +78,41 @@ class SyncModesTest {
             syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, true), pal, 50, 1f)
             return (1..3).map { syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) }.last().max()
         }
-        assertEquals(0f, after(0), 0f) // 150 ms is past the 120 ms decay
+        assertEquals(0.15f * 0.5f * 255f, after(0), 0.01f) // 150 ms is past the 120 ms decay: back to the glow
         assertTrue(after(100) > 100f) // 400 ms decay still lit
+    }
+
+    // Loud, compressed music: rms rises only ~10% on a kick, but the bass band jumps.
+    @Test fun compressedKickIsABeat() {
+        val rate = 44100; val an = Analyzer(rate); val buf = ShortArray(1024)
+        var beats = 0; var t = 0
+        for (blk in 0 until 172) { // ~4 s, kick every 500 ms
+            val now = blk * 1024L * 1000 / rate
+            val kick = now % 500 < 60
+            for (i in buf.indices) {
+                val x = (t + i).toDouble() / rate
+                val v = 0.3 * Math.sin(2 * Math.PI * 1000 * x) + (if (kick) 0.15 else 0.02) * Math.sin(2 * Math.PI * 60 * x)
+                buf[i] = (v * 32767).toInt().toShort()
+            }
+            t += buf.size
+            if (an.feed(buf, buf.size, now).beat) beats++
+        }
+        assertTrue("beats=$beats", beats in 6..9)
+    }
+
+    // Decaying kick every 500 ms in silence (the Java onset detector alone, aubio cannot load on the JVM): about one beat per kick.
+    @Test fun cleanKicksAreBeats() {
+        val rate = 44100; val an = Analyzer(rate); val buf = ShortArray(1024)
+        var beats = 0
+        for (blk in 0 until 172) { // ~4 s
+            val now = blk * 1024L * 1000 / rate
+            for (i in buf.indices) {
+                val ph = now % 500 / 1000.0 + i / rate.toDouble()
+                val v = 0.8 * Math.exp(-ph * 30) * (Math.sin(2 * Math.PI * 100 * ph) + 0.5 * Math.sin(2 * Math.PI * 2000 * ph))
+                buf[i] = Math.round(v * 32767).toInt().toShort()
+            }
+            if (an.feed(buf, buf.size, now).beat) beats++
+        }
+        assertTrue("beats=$beats", beats in 6..8)
     }
 }

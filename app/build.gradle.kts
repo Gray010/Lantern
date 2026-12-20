@@ -15,7 +15,9 @@ android {
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = run
         versionName = "3.2.$run"
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // aubio (native) for the phones that matter
     }
+    externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
 
     // shortcut: key + passwords committed (private repo, personal app); move to GitHub secrets if the repo ever goes public
     signingConfigs {
@@ -50,4 +52,5 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.activity:activity-compose:1.13.1")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303") // android.jar's org.json is a stub on the plain JVM
 }

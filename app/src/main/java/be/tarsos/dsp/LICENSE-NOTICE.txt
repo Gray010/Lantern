@@ -1,0 +1,4 @@
+TarsosDSP (https://github.com/JorenSix/TarsosDSP), by Joren Six, IPEM, University Ghent.
+Licensed under the GNU General Public License v3.0 (https://www.gnu.org/licenses/gpl-3.0.html).
+Vendored unchanged: only the classes ComplexOnsetDetector needs (onsets, util.PeakPicker/BiQuadFilter/fft, AudioEvent, io format/converter).
+The onset detector is itself a port of aubio's onset.c (also GPL-3.0, see app/src/main/cpp/aubio/COPYING).

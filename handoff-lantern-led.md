@@ -84,6 +84,8 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | BLE link dropped after 5 min idle (app not visible, nothing running); QS tile shows last known on/off | battery |
 | Connection priority HIGH during music/screen sync, BALANCED otherwise | latency vs radio time |
 | BLE log skips successful colour (`c`) and rate-test writes | 20/s log churn |
+| Beat flag = TarsosDSP `ComplexOnsetDetector` (vendored Java, GPL-3.0, `app/src/main/java/be/tarsos/dsp`, peak threshold 0.3) OR aubio beat, 250 ms debounce, rms > 0.01 | old rms/bass rules missed beats on compressed music ("music playing, strip black"); user is fine with GPL |
+| BPM for Auto mode from aubio `aubio_tempo` (native, vendored 0.4.9 in `app/src/main/cpp`, built by CMake/NDK, arm64-v8a + armeabi-v7a); `LiveTracker` median gap is the fallback | real tempo tracker; `AubioTempo.create` returns null if the library will not load, so the Java path still runs |
 | Compose BOM 2026.06.01 (newest on AGP 8); not 2026.08+ | 2026.08+ needs AGP 9 + compileSdk 37 = toolchain migration |
 
 ## 7. Changed / rejected
@@ -124,14 +126,14 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Capture colour examples: `7E070503FFFC0D10EF`, `7E070503FF00FF20EF`.
 - Send-rate test: "20/s for 10 s: asked 179, written 179, confirmed 179, failed 0, avg 4 ms".
 - Presets: Candle `#ff7a1a`, Amber `#ffb347`, Dusk `#ff5e62`, Lavender `#9b7bff`, Warm white `#ffd6a0`. Default fade palette `#ff7a1a`, `#ff3d5e`, `#9b5cff`, `#ffb347`.
-- Build stack: AGP 8.13.2, Kotlin 2.1.0, Gradle 8.14.3 (CI setup-gradle, no wrapper), Compose BOM 2026.06.01, activity-compose 1.13.1, compileSdk 36, targetSdk 35, minSdk 33. CI: `testDebugUnitTest assembleRelease`, release minified + shrunk.
+- Build stack: AGP 8.13.2, Kotlin 2.1.0, Gradle 8.14.3 (CI setup-gradle, no wrapper), Compose BOM 2026.06.01, activity-compose 1.13.1, compileSdk 36, targetSdk 35, minSdk 33. NDK + CMake 3.22.1 (AGP default NDK, installed by CI) for `liblantern_aubio` (`lantern_aubio`, abiFilters arm64-v8a/armeabi-v7a, 16 KB page aligned). CI: `testDebugUnitTest assembleRelease`, release minified + shrunk.
 - Manifest permissions: BLUETOOTH_CONNECT, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS, RECORD_AUDIO, WAKE_LOCK; feature `companion_device_setup` (not required). Service `.LanternService` type `connectedDevice|microphone|mediaProjection`; also `.LanternTile` (QS tile) and `.ArtListener` (notification listener, album art).
-- Unit tests: 38 (incl. `QueueTest` for `WriteQueue`), all pass.
+- Unit tests: 39 (incl. `QueueTest` for `WriteQueue`), all pass.
 
 ## 9. People, terms & names
 - **People:** Gray (user).
 - **Terms & nicknames:** Magic Lantern = official app; "dingo" = Gray's jab when Claude errs; RGBIC = multi-colour addressable strip; "ML format" = 07/10.
-- **Names in use:** repo `gray010/lantern`, last branch `claude/stoic-keller-c4wlhy` (merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com for version checks; no setup script, builds stay in CI); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `SyncModes.kt`, `Smart.kt`, `Live.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
+- **Names in use:** repo `gray010/lantern`, last branch `claude/stoic-keller-c4wlhy` (merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com for version checks; no setup script, builds stay in CI); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `SyncModes.kt`, `Smart.kt`, `Live.kt`, `AubioTempo.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
 
 ## 10. Work state
 | Item | Status | Version / location | Notes |
@@ -140,6 +142,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | v2 evening modes + phone mic sync + screen-off service | done | `9491b32` | — |
 | v3–v3.2 (phone audio, sync builder, Auto mode, drop detection, glass UI, scenes, QS tile, notification controls, auto-start sync, album-art/photo palettes, screen colour, pixel probe) | merged | `91dd725` | device status not recorded in this handoff |
 | Optimisation pass + companion pairing/saved strip + Compose bump + Sunset removal | built and tests pass, merged to main, **untested on device/strip** | merge of `claude/stoic-keller-c4wlhy` | see Decisions; risks: pairing dialog lists all BLE devices; tile state can be wrong if a tile tap fails to connect |
+| Beat detection upgrade: TarsosDSP onsets + aubio tempo/BPM | written, **not built or run** (no SDK in container; C side compiled with host gcc, onset thresholds checked with a Java harness); CI must pass, then test on device | branch `claude/adoring-cannon-tadfwm` | check beats on real music, `AubioTempo` loads on the phone, APK size |
 | `docs/protocol.md` | done | main | update with new findings |
 | Old web page `index.html` | retired | not in repo | mode maths ported to `Modes.kt`/`Runner.kt` |
 | Effect ID map | not started | — | use Tests tab explorer |

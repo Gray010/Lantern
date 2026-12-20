@@ -42,7 +42,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -75,7 +74,9 @@ import androidx.compose.ui.unit.sp
 // "Liquid glass" palette. Dim text is Frost at 68%, about 7:1 on the void.
 val Cyan = Color(0xFF00F0FF)
 val Magenta = Color(0xFFFF00A8)
-val Void = Color(0xFF110B29)
+// AMOLED: true black background (pixels off); Raised is the one lifted surface (dialogs).
+val Void = Color.Black
+val Raised = Color(0xFF121214)
 val Frost = Color(0xFFE2F1FF)
 val Indigo = Color(0xFF6366F1)
 val Dim = Frost.copy(alpha = 0.68f)
@@ -123,9 +124,7 @@ fun <T> motion(): FiniteAnimationSpec<T> = if (LocalReduced.current) snap() else
 @Composable
 fun Backdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(
-        modifier.fillMaxSize().background(Void).drawBehind {
-            drawRect(Brush.radialGradient(listOf(Color(0xFF2A1C5C), Color.Transparent), Offset(size.width * 0.25f, 0f), size.width * 1.1f))
-        },
+        modifier.fillMaxSize().background(Void),
     ) { content() }
 }
 
@@ -244,13 +243,15 @@ val TABS = listOf(
     "Effects" to "M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8zM19 16l.8 2.2L22 19l-2.2.8L19 22l-.8-2.2L16 19l2.2-.8z",
     "Music" to "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z",
     "Lab" to "M9 3h6M10 3v6L4.5 18.5A1.7 1.7 0 0 0 6 21h12a1.7 1.7 0 0 0 1.5-2.5L14 9V3",
+    "Settings" to "M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z",
 )
 
 // Floating pill bar.
 @Composable
-fun NavBar(tab: Int, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
+fun NavBar(tab: Int, tabs: List<Int>, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
     Row(modifier.fillMaxWidth().height(72.dp).glass(36, Frost.copy(alpha = 0.16f), fill = Frost.copy(alpha = 0.09f)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        TABS.forEachIndexed { i, (label, icon) ->
+        tabs.forEach { i ->
+            val (label, icon) = TABS[i]
             val on = i == tab
             val shape = RoundedCornerShape(30.dp)
             val sel by animateFloatAsState(if (on) 1f else 0f, motion())

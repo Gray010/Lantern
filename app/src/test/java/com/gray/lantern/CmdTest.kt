@@ -2,6 +2,7 @@ package com.gray.lantern
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.After
 import org.junit.Test
 
 // Expected strings are copied from the hand tests and the capture; a wrong byte fails the build.
@@ -12,6 +13,25 @@ class CmdTest {
         eq("7E0005030000FF00EF", Cmd.color(255, 0, 0))
         eq("7E000503FF000000EF", Cmd.color(0, 255, 0))
         eq("7E00050300FF0000EF", Cmd.color(0, 0, 255))
+    }
+
+    @After fun resetPins() { Cmd.pins = "GBR"; Cmd.fmt1 = 0; Cmd.fmt7 = 0 }
+
+    // slots are (pins[0], pins[1], pins[2]) in bytes 4, 5, 6
+    @Test fun configurablePins() {
+        Cmd.pins = "RGB"
+        eq("7E000503FF000000EF", Cmd.color(255, 0, 0))
+        eq("7E00050300FF0000EF", Cmd.color(0, 255, 0))
+        eq("7E0005030000FF00EF", Cmd.color(0, 0, 255))
+        Cmd.pins = "RBG" // slot4=r=0A, slot5=b=1E, slot6=g=14
+        eq("7E0005030A1E1400EF", Cmd.color(0x0A, 0x14, 0x1E))
+        Cmd.pins = "BRG" // slot4=b, slot5=r, slot6=g
+        eq("7E00050300FF0000EF", Cmd.color(255, 0, 0))
+    }
+
+    @Test fun configurableFormat() {
+        Cmd.pins = "RGB"; Cmd.fmt1 = 0x07; Cmd.fmt7 = 0x20
+        eq("7E07050301020320EF", Cmd.color(1, 2, 3))
     }
 
     @Test fun onOffBright() {

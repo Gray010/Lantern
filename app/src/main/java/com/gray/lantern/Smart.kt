@@ -47,7 +47,7 @@ fun autoScores(bpm: Int, energy: Float, bass: Float, treble: Float): Map<String,
     val b = if (bpm == 0) 100 else bpm
     return mapOf(
         "Smooth flow" to 0.6f * (1 - energy) + 0.4f * clamp01((110 - b) / 40f), // calm and slow
-        "Beat flash" to 0.5f * clamp01((b - 100) / 40f) + 0.5f * energy, // fast and punchy
+        "Beat flash" to if (bpm == 0) 0f else 0.5f * clamp01((b - 100) / 40f) + 0.5f * energy, // fast and punchy; never without detected beats
         "Pulse" to 0.6f * bass + 0.4f * (1 - clamp01(abs(b - 110) / 30f)), // bass-heavy, mid tempo
         "Spectrum" to 0.7f * clamp01(treble * 2.5f) + 0.3f * (1 - bass), // bright, wide
     )

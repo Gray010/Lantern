@@ -10,9 +10,16 @@ object Cmd {
     fun off() = cmd(0x7E, 0x04, 0x04, 0x00, 0x00, 0x00, 0xFF, 0x00, 0xEF)
     // b1/b7: old format 00/00, official app's capture 07/10; which is better is still being tested.
     fun rawFmt(b1: Int, b7: Int, s4: Int, s5: Int, s6: Int) = cmd(0x7E, byte(b1), 0x05, 0x03, byte(s4), byte(s5), byte(s6), byte(b7), 0xEF)
-    // This strip's pins are rotated: slot 4 lights green, slot 5 blue, slot 6 red (pin check on the real strip).
-    fun colorFmt(b1: Int, b7: Int, r: Int, g: Int, b: Int) = rawFmt(b1, b7, g, b, r)
-    fun color(r: Int, g: Int, b: Int) = colorFmt(0x00, 0x00, r, g, b)
+    // pins[i] = colour the strip lights for slot i (bytes 4, 5, 6). Default GBR is this strip's verified rotation; Settings can change it.
+    @Volatile var pins = "GBR"
+    @Volatile var fmt1 = 0x00
+    @Volatile var fmt7 = 0x00
+    fun colorFmt(b1: Int, b7: Int, r: Int, g: Int, b: Int): ByteArray {
+        val p = pins
+        fun v(i: Int) = when (p[i]) { 'R' -> r; 'G' -> g; else -> b }
+        return rawFmt(b1, b7, v(0), v(1), v(2))
+    }
+    fun color(r: Int, g: Int, b: Int) = colorFmt(fmt1, fmt7, r, g, b)
     fun bright(v: Int) = cmd(0x7E, 0x00, 0x01, pct(v), 0x00, 0x00, 0x00, 0x00, 0xEF)
     fun effect(id: Int) = cmd(0x7E, 0x05, 0x03, byte(id), 0x06, 0xFF, 0xFF, 0x00, 0xEF)
     fun speed(v: Int) = cmd(0x7E, 0x04, 0x02, pct(v), 0xFF, 0xFF, 0xFF, 0x00, 0xEF)

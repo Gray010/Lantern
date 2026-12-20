@@ -94,7 +94,7 @@ private fun ColorRing(hue: Float, sat: Float, hex: String, name: String, onPick:
             val r = size.width / 2 - thickPx / 2
             drawCircle(Brush.sweepGradient(HUES, c), r, c, 0.5f, Stroke(thickPx + 28f)) // soft glow
             drawCircle(Brush.sweepGradient(HUES, c), r, c, 1f, Stroke(thickPx))
-            drawCircle(Brush.radialGradient(listOf(Color(0xFF1B1340), Color(0xFF0D0824)), c, inner), inner, c)
+            drawCircle(Brush.radialGradient(listOf(Raised, Void), c, inner), inner, c)
         }
         Column(Modifier.offset(y = (-4).dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             Box(Modifier.size(92.dp).shadow(28.dp, CircleShape, ambientColor = col, spotColor = col).background(col, CircleShape))
@@ -152,15 +152,6 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
                 Alignment.Center,
             ) { Ico("M12 3v8M6.3 7.5a8 8 0 1 0 11.4 0", 24.dp) }
         }
-        var onOpen by remember { mutableStateOf(store.connectOnOpen) }
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                T("Connect when the app opens", 13)
-                T("Goes straight to the saved strip", 11, Dim)
-            }
-            Toggle(onOpen, "Connect when the app opens") { onOpen = it; store.connectOnOpen = it }
-        }
-        Pill("Pair a different strip", false, { ui.pair() }, Modifier.fillMaxWidth())
     }
 
     Box(Modifier.fillMaxWidth(), Alignment.Center) {
@@ -219,7 +210,7 @@ private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, on
     val clean = name.replace("|", " ").replace("\n", " ").trim()
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1B1340), titleContentColor = Frost, textContentColor = Frost,
+        containerColor = Raised, titleContentColor = Frost, textContentColor = Frost,
         confirmButton = { TextButton(enabled = clean.isNotEmpty(), onClick = { onDone(clean) }) { T("Save", 14, Cyan, bold = true) } },
         dismissButton = { TextButton(onClick = onDismiss) { T("Cancel", 14, Dim) } },
         title = { T(title, 18, head = true) },
