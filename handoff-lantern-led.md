@@ -1,6 +1,6 @@
 # active-memory handoff: Lantern LED controller
 
-**Handoff #2** · 2026-12-12 · Lineage: #1 (2026-12-12): protocol reverse-engineered via nRF Connect + btsnoop capture, Lantern web page built; hosting undecided; #2 (2026-12-12): switched to native Android app (Kotlin + Compose, built by GitHub Actions); pin order found rotated and fixed; v1 + v2 (evening modes, phone mic sync, screen-off service) merged to main
+**Handoff #3** · 2026-12-20 · Lineage: #1 (2026-12-12): protocol reverse-engineered via nRF Connect + btsnoop capture, Lantern web page built; hosting undecided; #2 (2026-12-12): switched to native Android app (Kotlin + Compose, built by GitHub Actions); pin order found rotated and fixed; v1 + v2 (evening modes, phone mic sync, screen-off service) merged to main; #3 (2026-12-20): v3–v3.2 shipped (phone audio, sync builder, glass UI, scenes, QS tile, screen colour, album art); optimisation pass (battery/reliability, release build, companion pairing + saved strip, Compose bump), Sunset removed; merged to main
 
 ## 0. Instructions for Claude (read first)
 
@@ -56,6 +56,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | 8 | Proposed building fixes after the first bug | "No first discuss other things then build" |
 | 9 | Planned colour tests before pin order | "Dont we need to find and match rgb Pin first ?" → pin check first |
 | 10 | Handoff #1 recorded "red/blue hand-tested worked" | "It wasnt correct to begin with" — pins were always rotated |
+| 11 | Session 2026-12-20: did not read this handoff; ran Gradle builds/tests in the container, built on Opus not a Sonnet subagent, installed the Android SDK there and saved it as the "lantern" environment setup script | Rules 9 and 10: read the handoff first; CI builds; Sonnet subagent builds |
 
 ## 6. Decisions
 | Decision | Why |
@@ -74,6 +75,15 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Modes 10 sends/s, mic sync 20/s | send-rate test: 179/179 confirmed at 20/s |
 | No internet permission; audio analysed live, never saved | trust issues |
 | Skill pack commit kept, merged to main | user's call |
+| CI ships an R8 **release** APK (same `lantern` key) instead of debug | Compose much faster without debuggable; installs over old build |
+| Pairing via Android CompanionDeviceManager; chosen MAC saved in prefs (`mac`), connect goes straight to it; old MAC is the default | any strip, no scan/location permission, fast reconnect |
+| "Connect when the app opens" toggle (default on) | user asked for fast reconnect to saved strip |
+| Reconnect via `autoConnect=true` (no 5-retry limit) + Bluetooth on/off receiver | OS handles reconnect cheaply |
+| Partial wake lock (12 h cap) only while an evening mode runs | modes froze with screen off |
+| BLE link dropped after 5 min idle (app not visible, nothing running); QS tile shows last known on/off | battery |
+| Connection priority HIGH during music/screen sync, BALANCED otherwise | latency vs radio time |
+| BLE log skips successful colour (`c`) and rate-test writes | 20/s log churn |
+| Compose BOM 2026.06.01 (newest on AGP 8); not 2026.08+ | 2026.08+ needs AGP 9 + compileSdk 37 = toolchain migration |
 
 ## 7. Changed / rejected
 - Web page / hosting (GitHub Pages, Netlify) → native Android app
@@ -86,6 +96,10 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Play sends effect + speed → effect only
 - Earlier "init" wake-up commands → not needed
 - ❌ Thunderstorm mode (not relaxing)
+- ❌ Sunset mode (removed 2026-12-20; old scenes with it are ignored, not crashed)
+- Hard-coded MAC only → companion pairing + saved strip (old MAC kept as default)
+- Debug APK in CI → release APK
+- Saving slider values only on drag end ❌ (SharedPreferences already coalesces apply())
 
 ## 8. Data & facts (exact)
 - Device: **MELK-OA10**, MAC `BE:69:D7:21:C3:03`, service **0xFFF0**, write characteristic **0xFFF3** (ATT handle 0x0018); official app uses Write Command (no response).
@@ -109,33 +123,36 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Capture colour examples: `7E070503FFFC0D10EF`, `7E070503FF00FF20EF`.
 - Send-rate test: "20/s for 10 s: asked 179, written 179, confirmed 179, failed 0, avg 4 ms".
 - Presets: Candle `#ff7a1a`, Amber `#ffb347`, Dusk `#ff5e62`, Lavender `#9b7bff`, Warm white `#ffd6a0`. Default fade palette `#ff7a1a`, `#ff3d5e`, `#9b5cff`, `#ffb347`.
-- Build stack: AGP 8.7.3, Kotlin 2.1.0, Gradle 8.11.1 (CI setup-gradle, no wrapper), Compose BOM 2024.12.01, activity-compose 1.9.3, compileSdk/targetSdk 35, minSdk 33.
-- v2 manifest permissions: BLUETOOTH_CONNECT, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS, RECORD_AUDIO. Service `.LanternService` type `connectedDevice|microphone`.
+- Build stack: AGP 8.13.2, Kotlin 2.1.0, Gradle 8.14.3 (CI setup-gradle, no wrapper), Compose BOM 2026.06.01, activity-compose 1.13.1, compileSdk 36, targetSdk 35, minSdk 33. CI: `testDebugUnitTest assembleRelease`, release minified + shrunk.
+- Manifest permissions: BLUETOOTH_CONNECT, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS, RECORD_AUDIO, WAKE_LOCK; feature `companion_device_setup` (not required). Service `.LanternService` type `connectedDevice|microphone|mediaProjection`; also `.LanternTile` (QS tile) and `.ArtListener` (notification listener, album art).
+- Unit tests: 38 (incl. `QueueTest` for `WriteQueue`), all pass.
 
 ## 9. People, terms & names
 - **People:** Gray (user).
 - **Terms & nicknames:** Magic Lantern = official app; "dingo" = Gray's jab when Claude errs; RGBIC = multi-colour addressable strip; "ML format" = 07/10.
-- **Names in use:** repo `gray010/lantern`, branch `claude/sleepy-volta-ldhofk`, package `com.gray.lantern`, prefs `lantern.v1`; files `Cmd.kt`, `Ble.kt`, `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `Modes.kt`, `Store.kt`, `CmdTest.kt`, `ModesTest.kt`, `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
+- **Names in use:** repo `gray010/lantern`, last branch `claude/stoic-keller-c4wlhy` (merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com; has an SDK setup script, see correction 11); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `SyncModes.kt`, `Smart.kt`, `Live.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
 
 ## 10. Work state
 | Item | Status | Version / location | Notes |
 |---|---|---|---|
 | v1 core + Tests tab + Colour lab + pin remap | done, works on strip | main | — |
-| v2 evening modes + phone mic sync + screen-off service | built, CI green, **untested on device** | build-9, commit `9491b32`, merged to main | known: Stop button enabled when idle; On/Off button can go stale after Sunset ends |
+| v2 evening modes + phone mic sync + screen-off service | done | `9491b32` | — |
+| v3–v3.2 (phone audio, sync builder, Auto mode, drop detection, glass UI, scenes, QS tile, notification controls, auto-start sync, album-art/photo palettes, screen colour, pixel probe) | merged | `91dd725` | device status not recorded in this handoff |
+| Optimisation pass + companion pairing/saved strip + Compose bump + Sunset removal | built and tests pass, merged to main, **untested on device/strip** | merge of `claude/stoic-keller-c4wlhy` | see Decisions; risks: pairing dialog lists all BLE devices; tile state can be wrong if a tile tap fails to connect |
 | `docs/protocol.md` | done | main | update with new findings |
 | Old web page `index.html` | retired | not in repo | mode maths ported to `Modes.kt`/`Runner.kt` |
 | Effect ID map | not started | — | use Tests tab explorer |
-| Screen colour matching | idea only | — | v3 candidate |
+| Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
-1. **Next action:** Gray installs build-9 and tests v2: each evening mode, sunset end, mic sync, screen-off running, notification Stop, permission prompts; collect bugs one at a time before any fix build.
-2. Fix v2 bugs (incl. Stop button idle state, stale On/Off after Sunset) in one Sonnet build.
-3. Decide on screen colour matching (v3).
-4. Map effect IDs 0–255, confirm 144; save favourites.
-5. Read the Pixels setting; per-LED control if wanted.
+1. **Next action:** Gray installs the latest release APK and tests: evening modes with screen off (no freezing), pairing dialog + saved strip, connect on open, Bluetooth off/on auto-reconnect, idle disconnect + QS tile toggle, music/screen sync latency; collect bugs one at a time before any fix build.
+2. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
+3. Decide whether to keep or remove the "lantern" environment SDK setup script (rule 10).
+4. Later: AGP 9 migration for Compose 2026.08+; app-specific baseline profile (needs device/emulator).
+5. Map effect IDs 0–255, confirm 144; read the Pixels setting.
 
 ## 12. Open questions ⚠️
-- Screen colour matching (v3): worth it? Blocker: DRM apps (Netflix, Prime, Disney+, Hotstar) capture as black; works for YouTube, games, photos. Candidate answers: build as v3 / skip.
+- Which flagged features (Next steps 2) to remove?
 - Did 07/10 vs 00/00 mixes look different in the Colour lab? (Gray said "Everything works"; app stays on 00/00.)
 - Pixels setting value (not yet read).
 
@@ -144,4 +161,4 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Code lives in the repo `gray010/lantern` (main); nothing else to attach.
 
 ---
-<sub>Audit: 13/13 sections · 10 rules · 10 corrections · 34 data points · secrets removed: none found (signing passwords are deliberate, private repo) · generated by active-memory</sub>
+<sub>Audit: 13/13 sections · 10 rules · 11 corrections · 36 data points · secrets removed: none found (signing passwords are deliberate, private repo) · generated by active-memory</sub>
