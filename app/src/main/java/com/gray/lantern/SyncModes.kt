@@ -58,6 +58,7 @@ fun trimOf(psens: Int) = 10f.pow((psens - 50) / 50f * 12f / 20f)
 
 class Analyzer(private val rate: Int) {
     private var avg = 0.01f
+    private var bassAvg = 0.01f
     private var lastBeat = 0L
     val gain = AutoGain()
 
@@ -65,11 +66,14 @@ class Analyzer(private val rate: Int) {
         var s = 0.0
         for (i in 0 until n) { val x = b[i] / 32768.0; s += x * x }
         val r = sqrt(s / n).toFloat()
-        avg = avg * 0.96f + r * 0.04f
-        val beat = r > avg * 1.5f && r > 0.01f && now - lastBeat > 250
-        if (beat) lastBeat = now
         fun band(k: Float, vararg f: Int) = k * f.sumOf { goertzel(b, n, it).toDouble() }.toFloat()
-        return Audio(r, band(1f, 60, 120, 200), band(2f, 500, 1000, 2000), band(4f, 4000, 8000, 12000), beat, gain.norm(r, now))
+        val bass = band(1f, 60, 120, 200)
+        // Mastered music is compressed, so overall rms barely moves on a kick; the bass band still jumps. Either counts.
+        val beat = now - lastBeat > 250 && r > 0.01f && (r > avg * 1.5f || bass > bassAvg * 1.4f && bass > 0.02f)
+        avg = avg * 0.96f + r * 0.04f
+        bassAvg = bassAvg * 0.96f + bass * 0.04f
+        if (beat) lastBeat = now
+        return Audio(r, bass, band(2f, 500, 1000, 2000), band(4f, 4000, 8000, 12000), beat, gain.norm(r, now))
     }
 
     // Amplitude of a single frequency in the block.
@@ -109,7 +113,7 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
     s.phase += (s.target - s.phase) * ease
     val env = when (m.motion) {
         Motion.STEP -> 0.45f + 0.55f * lvl
-        Motion.FLASH -> s.flash
+        Motion.FLASH -> max(s.flash, 0.15f * lvl) // dim glow between beats, so playing music never leaves the strip black
         Motion.DRIFT -> 0.4f + 0.6f * lvl
     }
     val base = if (m.from == From.SPECTRUM) {
