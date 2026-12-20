@@ -288,7 +288,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     if (k != posted || ls != null) { posted = k; main.post { if (running == SCREEN) { push(c); if (ls != null) live = ls } } }
                 }
             } finally {
-                vd.release(); reader.close()
+                vd?.release(); reader.close()
                 mp.unregisterCallback(cb); mp.stop()
             }
         }, io = true)
