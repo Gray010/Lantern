@@ -19,11 +19,12 @@ class LanternApp : Application() {
 
     fun setVisible(v: Boolean) { visible = v; if (v) ble.retick(); checkIdle() }
 
-    // Nothing on screen and nothing running: let the BLE link go after 5 minutes (the tile reconnects on tap).
-    fun checkIdle() { h.removeCallbacks(idle); if (!visible && runner.running == null) h.postDelayed(idle, 5 * 60_000L) }
+    // Nothing on screen and nothing running: let the BLE link go after the idle time set in Settings (5 minutes by default) (the tile reconnects on tap).
+    fun checkIdle() { h.removeCallbacks(idle); if (!visible && runner.running == null) if (store.idleMin > 0) h.postDelayed(idle, store.idleMin * 60_000L) }
 
     override fun onCreate() {
         super.onCreate()
+        store.applyCmd(); ble.writeMode = store.writeMode
         if (store.autoSync) autoSync.enable(true)
     }
 }
