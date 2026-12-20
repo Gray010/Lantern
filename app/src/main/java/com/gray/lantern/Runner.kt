@@ -122,7 +122,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     }
 
     // Put the strip back to the user's saved static colour and brightness.
-    private fun sendSaved() {
+    fun sendSaved() {
         last = -1
         val c = rgbOf(store.color)
         ble.send("c", Cmd.color(c[0].toInt(), c[1].toInt(), c[2].toInt()))
@@ -166,10 +166,11 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             else -> null
         }
         val t0 = SystemClock.elapsedRealtime()
+        val ms = 1000L / store.modeRate // read once per start
         begin(name, {
             while (isActive) {
                 push(frame(name, w, (SystemClock.elapsedRealtime() - t0) / 1000f))
-                delay(100)
+                delay(ms)
             }
         })
     }
@@ -207,6 +208,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             }
             val buf = ShortArray(1024) // samples are analysed and dropped, never stored
             val an = Analyzer(rate); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
+            val gap = 1000L / store.syncRate // read once per start
             var beat = false; var lastSend = 0L
             val dd = DropDetector(); var burstUntil = 0L
             val picker = AutoPicker(); var chosen = PRESETS.first { it.name == picker.current }
@@ -233,7 +235,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                             autoAt = now + 8000; sumL = 0f; sumB = 0f; sumM = 0f; sumT = 0f; cnt = 0
                         }
                     }
-                    if (now - lastSend < 50) continue
+                    if (now - lastSend < gap) continue
                     val dt = (now - lastSend).coerceAtMost(100); lastSend = now
                     val trim = trimOf(store.psens)
                     val frame = syncFrame(if (auto) chosen else syncMode, st, a.copy(beat = beat), palRgb, dt, trim)

@@ -120,11 +120,11 @@ private fun Info(ble: Ble) {
 }
 
 @Composable
-private fun WriteType(ble: Ble) {
+private fun WriteType(ble: Ble, store: Store) {
     T("If taps still get dropped, compare which write type is reliable.", 12, Dim)
     Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
         listOf("Auto" to Ble.WRITE_AUTO, "With response" to Ble.WRITE_WITH_RESPONSE, "Without" to Ble.WRITE_NO_RESPONSE)
-            .forEach { (label, mode) -> Pill(label, ble.writeMode == mode, { ble.writeMode = mode }) }
+            .forEach { (label, mode) -> Pill(label, ble.writeMode == mode, { ble.writeMode = mode; store.writeMode = mode }) }
     }
 }
 
@@ -302,7 +302,7 @@ fun LabScreen(ble: Ble, store: Store) {
                     "fx" -> Effects(ble, store)
                     "mic" -> ControllerMic(ble, store)
                     "rate" -> SendRate(ble)
-                    "write" -> WriteType(ble)
+                    "write" -> WriteType(ble, store)
                     "probe" -> PixelProbe(ble)
                     else -> RawHex(ble)
                 }

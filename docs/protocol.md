@@ -5,7 +5,7 @@ Every command is 9 bytes: starts `7E`, ends `EF`. Source of truth in code: `app/
 
 ## Pin order (verified on the strip, 2026-12-12)
 Colour slots are rotated in both formats: slot 4 lights **green**, slot 5 **blue**, slot 6 **red**.
-To show (r, g, b) send slots (g, b, r). The old note "red/blue hand-tests worked" was wrong.
+To show (r, g, b) send slots (g, b, r). The order is now configurable (Settings, Pin sequence); GBR is the default and the verified one for this strip. The old note "red/blue hand-tests worked" was wrong.
 
 | Colour | Bytes (format 00/00) |
 |---|---|

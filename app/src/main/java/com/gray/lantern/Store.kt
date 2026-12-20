@@ -11,6 +11,8 @@ private val DEFAULT_PRESETS = listOf(
 private val DEFAULT_SYNC_PAL = listOf("#FF0040", "#FF8A00", "#FFE600", "#3DFF6A", "#00F0FF", "#3A5BFF", "#B000FF", "#FF00A8")
 private val DEFAULT_FADE = listOf("#ff7a1a", "#ff3d5e", "#9b5cff", "#ffb347")
 
+val FORMATS = listOf("00/00", "07/10", "07/20")
+
 data class Scene(val name: String, val color: String, val bright: Int, val mode: String)
 
 class Store(private val p: SharedPreferences) {
@@ -27,6 +29,17 @@ class Store(private val p: SharedPreferences) {
     // The strip picked in the pairing dialog, saved so every later connect goes straight to it (no scan, no picker).
     var mac: String get() = p.getString("mac", null) ?: Ble.DEFAULT_MAC; set(v) = p.edit().putString("mac", v).apply()
     var connectOnOpen: Boolean get() = p.getBoolean("connectOnOpen", true); set(v) = p.edit().putBoolean("connectOnOpen", v).apply()
+    var pins: String // a permutation of RGB, see Cmd.pins
+        get() = (p.getString("pins", null) ?: "GBR").takeIf { it.toSet() == setOf('R', 'G', 'B') && it.length == 3 } ?: "GBR"
+        set(v) = p.edit().putString("pins", v).apply()
+    var fmt: String get() = p.getString("fmt", null)?.takeIf { it in FORMATS } ?: "00/00"; set(v) = p.edit().putString("fmt", v).apply() // Cmd b1/b7
+    var writeMode: Int get() = p.getInt("writeMode", Ble.WRITE_AUTO); set(v) = p.edit().putInt("writeMode", v).apply()
+    var idleMin: Int get() = p.getInt("idleMin", 5); set(v) = p.edit().putInt("idleMin", v).apply() // 0 = never
+    var modeRate: Int get() = p.getInt("modeRate", 10); set(v) = p.edit().putInt("modeRate", v).apply() // evening-mode frames per second
+    var syncRate: Int get() = p.getInt("syncRate", 20); set(v) = p.edit().putInt("syncRate", v).apply() // mic / phone sync sends per second
+    fun applyCmd() { Cmd.pins = pins; fmt.split("/").let { Cmd.fmt1 = it[0].toInt(16); Cmd.fmt7 = it[1].toInt(16) } }
+    // Only the keys the Settings page owns (autoSync and artPal are reset through Ui / Runner so their listeners follow).
+    fun resetSettings() = p.edit().remove("pins").remove("fmt").remove("writeMode").remove("idleMin").remove("modeRate").remove("syncRate").remove("connectOnOpen").remove("drops").apply()
     var drops: Boolean get() = p.getBoolean("drops", false); set(v) = p.edit().putBoolean("drops", v).apply()
     var autoSync: Boolean get() = p.getBoolean("autoSync", false); set(v) = p.edit().putBoolean("autoSync", v).apply()
     var artPal: Boolean get() = p.getBoolean("artPal", false); set(v) = p.edit().putBoolean("artPal", v).apply()

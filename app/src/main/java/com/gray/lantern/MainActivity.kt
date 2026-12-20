@@ -173,7 +173,8 @@ class MainActivity : ComponentActivity() {
                                     0 -> HomeScreen(ble, store, runner, ui)
                                     1 -> EffectsScreen(store, runner, ui)
                                     2 -> MusicScreen(ble, store, runner, ui)
-                                    else -> LabScreen(ble, store)
+                                    3 -> LabScreen(ble, store)
+                                    else -> SettingsScreen(ble, store, runner, ui)
                                 }
                             }
                         }
