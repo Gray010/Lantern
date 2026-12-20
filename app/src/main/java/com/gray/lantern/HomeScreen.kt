@@ -39,7 +39,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -92,7 +94,7 @@ private fun ColorRing(hue: Float, sat: Float, hex: String, name: String, onPick:
             val r = size.width / 2 - thickPx / 2
             drawCircle(Brush.sweepGradient(HUES, c), r, c, 0.5f, Stroke(thickPx + 28f)) // soft glow
             drawCircle(Brush.sweepGradient(HUES, c), r, c, 1f, Stroke(thickPx))
-            drawCircle(Brush.radialGradient(listOf(Color(0xFF1B1340), Color(0xFF0D0824)), c, inner), inner, c)
+            drawCircle(Brush.radialGradient(listOf(Raised, Void), c, inner), inner, c)
         }
         Column(Modifier.offset(y = (-4).dp), Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally) {
             Box(Modifier.size(92.dp).shadow(28.dp, CircleShape, ambientColor = col, spotColor = col).background(col, CircleShape))
@@ -137,8 +139,12 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
                 T(if (live) "Tap to disconnect" else "Tap to connect", 11, Cyan)
             }
             val on = runner.powered && live
+            val haptic = LocalHapticFeedback.current
             Box(
-                Modifier.size(56.dp).press({ runner.setPower(!runner.powered) })
+                Modifier.size(56.dp).press({
+                    haptic.performHapticFeedback(if (runner.powered) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
+                    runner.setPower(!runner.powered)
+                })
                     .shadow(if (on) 20.dp else 0.dp, CircleShape, ambientColor = Cyan, spotColor = Cyan)
                     .background(Brush.radialGradient(listOf(Cyan.copy(alpha = if (on) 0.35f else 0.1f), Cyan.copy(alpha = if (on) 0.08f else 0.03f))), CircleShape)
                     .border(1.dp, Cyan.copy(alpha = if (on) 0.6f else 0.25f), CircleShape)
@@ -204,7 +210,7 @@ private fun NameDialog(title: String, initial: String, onDismiss: () -> Unit, on
     val clean = name.replace("|", " ").replace("\n", " ").trim()
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = Color(0xFF1B1340), titleContentColor = Frost, textContentColor = Frost,
+        containerColor = Raised, titleContentColor = Frost, textContentColor = Frost,
         confirmButton = { TextButton(enabled = clean.isNotEmpty(), onClick = { onDone(clean) }) { T("Save", 14, Cyan, bold = true) } },
         dismissButton = { TextButton(onClick = onDismiss) { T("Cancel", 14, Dim) } },
         title = { T(title, 18, head = true) },

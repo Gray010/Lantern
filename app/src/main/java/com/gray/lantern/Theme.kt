@@ -3,6 +3,7 @@
 package com.gray.lantern
 
 import android.provider.Settings
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -41,7 +42,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -52,7 +52,9 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -66,12 +68,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 
 // "Liquid glass" palette. Dim text is Frost at 68%, about 7:1 on the void.
 val Cyan = Color(0xFF00F0FF)
 val Magenta = Color(0xFFFF00A8)
-val Void = Color(0xFF110B29)
+// AMOLED: true black background (pixels off); Raised is the one lifted surface (dialogs).
+val Void = Color.Black
+val Raised = Color(0xFF121214)
 val Frost = Color(0xFFE2F1FF)
 val Indigo = Color(0xFF6366F1)
 val Dim = Frost.copy(alpha = 0.68f)
@@ -93,6 +98,9 @@ fun T(
     s, modifier, color, fontSize = size.sp, textAlign = align, maxLines = maxLines,
     fontFamily = if (mono) MonoFont else if (head) Outfit else Inter,
     fontWeight = if (head || bold) FontWeight.SemiBold else FontWeight.Normal,
+    // Tracking and leading follow size: tight on display type, slightly open on small text.
+    letterSpacing = if (mono) 0.em else if (size >= 20) (-0.02).em else if (size <= 12) 0.01.em else 0.em,
+    lineHeight = if (size >= 20) 1.15.em else 1.4.em,
 )
 
 // Small caption above a group, e.g. "AUDIO".
@@ -116,9 +124,7 @@ fun <T> motion(): FiniteAnimationSpec<T> = if (LocalReduced.current) snap() else
 @Composable
 fun Backdrop(modifier: Modifier = Modifier, content: @Composable BoxScope.() -> Unit) {
     Box(
-        modifier.fillMaxSize().background(Void).drawBehind {
-            drawRect(Brush.radialGradient(listOf(Color(0xFF2A1C5C), Color.Transparent), Offset(size.width * 0.25f, 0f), size.width * 1.1f))
-        },
+        modifier.fillMaxSize().background(Void),
     ) { content() }
 }
 
@@ -157,10 +163,12 @@ fun Pill(
     accent: Color = Cyan, enabled: Boolean = true, lead: Color? = null, onLong: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(50)
+    val bg by animateColorAsState(if (on) accent.copy(alpha = 0.18f) else Fill, motion())
+    val line by animateColorAsState(if (on) accent else Edge, motion())
     Box(modifier.defaultMinSize(minHeight = 48.dp).alpha(if (enabled) 1f else 0.4f).press(onClick, onLong, enabled).padding(vertical = 6.dp), Alignment.Center) {
         Row(
-            Modifier.defaultMinSize(minHeight = 36.dp).background(if (on) accent.copy(alpha = 0.18f) else Fill, shape)
-                .border(1.dp, if (on) accent else Edge, shape).padding(horizontal = 14.dp, vertical = 6.dp),
+            Modifier.defaultMinSize(minHeight = 36.dp).background(bg, shape)
+                .border(1.dp, line, shape).padding(horizontal = 14.dp, vertical = 6.dp),
             Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
         ) {
             if (lead != null) Box(Modifier.size(20.dp).shadow(8.dp, CircleShape, ambientColor = lead, spotColor = lead).background(lead, CircleShape))
@@ -187,15 +195,22 @@ fun AddDot(desc: String, enabled: Boolean = true, onClick: () -> Unit) {
 @Composable
 fun Toggle(on: Boolean, desc: String, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val x by animateFloatAsState(if (on) 1f else 0f, motion())
+    val haptic = LocalHapticFeedback.current
     Box(
         Modifier.size(56.dp, 48.dp).alpha(if (enabled) 1f else 0.4f)
-            .toggleable(on, enabled = enabled, role = Role.Switch, onValueChange = onChange).semantics { contentDescription = desc },
+            .toggleable(on, enabled = enabled, role = Role.Switch) {
+                haptic.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff); onChange(it)
+            }.semantics { contentDescription = desc },
         Alignment.Center,
     ) {
         Box(
-            Modifier.size(48.dp, 28.dp).background(if (on) Brush.horizontalGradient(listOf(Indigo, Cyan)) else Brush.horizontalGradient(listOf(Frost.copy(alpha = 0.18f), Frost.copy(alpha = 0.18f))), RoundedCornerShape(14.dp)),
+            Modifier.size(48.dp, 28.dp).background(Frost.copy(alpha = 0.18f), RoundedCornerShape(14.dp)),
             Alignment.CenterStart,
-        ) { Box(Modifier.padding(start = (3f + 20f * x).dp).size(22.dp).background(Frost, CircleShape)) }
+        ) {
+            // fade the gradient in with the thumb instead of hard-cutting it
+            Box(Modifier.matchParentSize().alpha(x).background(Brush.horizontalGradient(listOf(Indigo, Cyan)), RoundedCornerShape(14.dp)))
+            Box(Modifier.padding(start = (3f + 20f * x).dp).size(22.dp).background(Frost, CircleShape))
+        }
     }
 }
 
@@ -239,15 +254,17 @@ fun NavBar(tab: Int, tabs: List<Int>, onTab: (Int) -> Unit, modifier: Modifier =
             val (label, icon) = TABS[i]
             val on = i == tab
             val shape = RoundedCornerShape(30.dp)
+            val sel by animateFloatAsState(if (on) 1f else 0f, motion())
+            val tint by animateColorAsState(if (on) Frost else Dim, motion())
             Column(
                 Modifier.weight(1f).fillMaxHeight().press({ onTab(i) }, role = Role.Tab)
-                    .background(if (on) Frost.copy(alpha = 0.14f) else Color.Transparent, shape)
-                    .border(1.dp, if (on) Frost.copy(alpha = 0.25f) else Color.Transparent, shape)
+                    .background(Frost.copy(alpha = 0.14f * sel), shape)
+                    .border(1.dp, Frost.copy(alpha = 0.25f * sel), shape)
                     .semantics { selected = on },
                 Arrangement.Center, Alignment.CenterHorizontally,
             ) {
-                Ico(icon, tint = if (on) Frost else Dim)
-                T(label, 11, if (on) Frost else Dim, maxLines = 1)
+                Ico(icon, tint = tint)
+                T(label, 11, tint, maxLines = 1)
             }
         }
     }

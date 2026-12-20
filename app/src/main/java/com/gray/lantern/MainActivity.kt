@@ -20,7 +20,12 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -39,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
@@ -185,18 +191,19 @@ class MainActivity : ComponentActivity() {
                 MaterialTheme(
                     colorScheme = darkColorScheme(
                         primary = Cyan, onPrimary = Void, background = Void, onBackground = Frost,
-                        surface = Color(0xFF1B1340), onSurface = Frost, outline = Edge,
+                        surface = Raised, onSurface = Frost, outline = Edge,
                     ),
                 ) {
                     var tab by remember { mutableIntStateOf(store.startTab.takeIf { it != 3 || showLab } ?: 0) }
                     Backdrop {
-                        key(tab, gen) {
+                        // cross-fade between tabs; motion() snaps when animations are off. gen re-reads the store after a restore
+                        key(gen) { Crossfade(tab, label = "tab", animationSpec = motion()) { t ->
                             Column(
                                 Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding()
                                     .padding(16.dp, 18.dp, 16.dp, 100.dp),
                                 verticalArrangement = Arrangement.spacedBy(14.dp),
                             ) {
-                                when (tab) {
+                                when (t) {
                                     0 -> HomeScreen(ble, store, runner, ui)
                                     1 -> EffectsScreen(store, runner, ui)
                                     2 -> MusicScreen(ble, store, runner, ui)
@@ -204,7 +211,9 @@ class MainActivity : ComponentActivity() {
                                     else -> SettingsScreen(ble, store, runner, ui)
                                 }
                             }
-                        }
+                        } }
+                        // scroll-edge fade: content dissolves under the floating bar instead of colliding with it
+                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Void.copy(alpha = 0.9f)))).navigationBarsPadding().height(96.dp))
                         NavBar(tab, (0..4).filter { it != 3 || showLab }, { tab = it }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp, 0.dp, 16.dp, 12.dp))
                     }
                 }

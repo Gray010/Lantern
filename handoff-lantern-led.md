@@ -87,6 +87,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Beat flag = TarsosDSP `ComplexOnsetDetector` (vendored Java, GPL-3.0, `app/src/main/java/be/tarsos/dsp`, peak threshold 0.3) OR aubio beat, 250 ms debounce, rms > 0.01 | old rms/bass rules missed beats on compressed music ("music playing, strip black"); user is fine with GPL |
 | BPM for Auto mode from aubio `aubio_tempo` (native, vendored 0.4.9 in `app/src/main/cpp`, built by CMake/NDK, arm64-v8a + armeabi-v7a); `LiveTracker` median gap is the fallback | real tempo tracker; `AubioTempo.create` returns null if the library will not load, so the Java path still runs |
 | Compose BOM 2026.06.01 (newest on AGP 8); not 2026.08+ | 2026.08+ needs AGP 9 + compileSdk 37 = toolchain migration |
+| UI (PR #2): AMOLED true-black background (`Void` = black, `Raised` #121214 for dialogs), springs/haptics/cross-fade polish; app icon = vector adaptive glowing lantern (cyan→indigo→magenta glass, flame) with monochrome themed layer | user asked for Apple-design polish, AMOLED and an icon |
 
 ## 7. Changed / rejected
 - Web page / hosting (GitHub Pages, Netlify) → native Android app

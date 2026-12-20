@@ -14,6 +14,7 @@
 
     <application
         android:name=".LanternApp"
+        android:icon="@mipmap/ic_launcher"
         android:label="Lantern"
         android:theme="@android:style/Theme.Material.NoActionBar">
         <!-- configChanges: no recreation on rotate/theme change, which would leak the Ble instance -->
