@@ -1,8 +1,6 @@
 package com.gray.lantern
 
 import android.graphics.Color as AColor
-import android.os.SystemClock
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -10,7 +8,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -20,11 +17,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,7 +27,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -41,7 +35,6 @@ import androidx.compose.ui.graphics.RadialGradientShader
 import androidx.compose.ui.graphics.Shader
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
 
 // Radial gradient placed in tile fractions (cx, cy, radius as a share of the width).
 private fun radial(cx: Float, cy: Float, r: Float, vararg stops: Pair<Float, Color>): Brush = object : ShaderBrush() {
@@ -55,7 +48,6 @@ private fun c(v: Long) = Color(0xFF000000 or v)
 private class Tile(val name: String, val sub: String, val brushes: List<Brush>, val base: Color = Color.Transparent)
 
 private val TILES = listOf(
-    Tile("Sunset", "Warm fade to off", listOf(radial(0.5f, 0.7f, 0.8f, 0f to c(0xFFE2A0), 0.3f to c(0xFF7A1A), 0.6f to c(0xFF3D5E), 1f to c(0x2A0830)))),
     Tile("Candle", "Gentle flicker", listOf(radial(0.5f, 0.55f, 0.5f, 0f to c(0xFFF1C0), 0.4f to c(0xFF9A2E), 0.8f to c(0x3A1504), 1f to c(0x3A1504)))),
     Tile("Fireplace", "Lively embers", listOf(radial(0.5f, 1f, 0.9f, 0f to c(0xFFD36B), 0.4f to c(0xFF4500), 0.85f to c(0x4A0A00), 1f to c(0x4A0A00)))),
     Tile("Lava lamp", "Slow colour blobs", listOf(
@@ -93,20 +85,13 @@ fun HueSatDialog(title: String, initial: String, onDone: (String) -> Unit, onDis
     )
 }
 
-private fun clock(ms: Long) = "%d:%02d".format(ms / 60000, ms / 1000 % 60)
-
 @Composable
 fun EffectsScreen(store: Store, runner: Runner, ui: Ui) {
     T("Evening effects", 28, head = true)
 
-    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     val run = runner.running
-    LaunchedEffect(run) { while (run == "Sunset") { now = SystemClock.elapsedRealtime(); delay(1000) } } // only Sunset shows a countdown
     val name = when (run) { null -> "Nothing running"; MIC -> "Music sync"; else -> run }
-    val total = store.sunsetMin * 60_000L
-    val elapsed = (now - runner.startedAt).coerceAtLeast(0)
-    val sub = if (run == "Sunset") "Running · ${clock((total - elapsed).coerceAtLeast(0))} of ${clock(total)} left" else if (run != null) "Running" else "Pick a mode below"
-    val prog by animateFloatAsState(if (run == "Sunset") (elapsed / total.toFloat()).coerceIn(0f, 1f) else 0f, motion())
+    val sub = if (run != null) "Running" else "Pick a mode below"
     Row(
         Modifier.fillMaxWidth().glass(edge = if (run != null) Magenta.copy(alpha = 0.5f) else Edge, glow = if (run != null) Magenta.copy(alpha = 0.5f) else null).padding(12.dp),
         Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
@@ -115,9 +100,6 @@ fun EffectsScreen(store: Store, runner: Runner, ui: Ui) {
         Column(Modifier.weight(1f)) {
             T(sub, 12, Dim)
             T(name, 18, head = true)
-            if (run == "Sunset") Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(4.dp).background(Frost.copy(alpha = 0.12f), RoundedCornerShape(2.dp))) {
-                Box(Modifier.fillMaxWidth(prog).fillMaxHeight().background(Brush.horizontalGradient(listOf(Magenta, c(0xFFB347))), RoundedCornerShape(2.dp)))
-            }
         }
         Pill("Stop", on = false, enabled = run != null, onClick = { runner.stop() })
     }
@@ -146,7 +128,6 @@ fun EffectsScreen(store: Store, runner: Runner, ui: Ui) {
     }
 
     var mspeed by remember { mutableIntStateOf(store.mspeed) }
-    var sunsetMin by remember { mutableIntStateOf(store.sunsetMin) }
     val fade = remember { mutableStateListOf(*store.fade.toTypedArray()) }
     var editing by remember { mutableStateOf<Int?>(null) }
     Glass {
@@ -159,10 +140,6 @@ fun EffectsScreen(store: Store, runner: Runner, ui: Ui) {
                 }, 40)
             }
             if (fade.size < 5) AddDot("Add fade colour") { fade.add(fade.last()); store.fade = fade.toList(); editing = fade.lastIndex }
-        }
-        T("Sunset length (minutes)", 14)
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            listOf(10, 20, 30, 45, 60).forEach { m -> Pill("$m", sunsetMin == m, { sunsetMin = m; store.sunsetMin = m }) }
         }
     }
 

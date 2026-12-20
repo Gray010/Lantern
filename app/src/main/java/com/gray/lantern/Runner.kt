@@ -50,7 +50,6 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     private var job: Job? = null
     var live by mutableStateOf(LiveState()); private set // refreshed at most 10x/s by LiveTracker
     var bright by mutableIntStateOf(store.bright); private set
-    var startedAt = 0L; private set // elapsedRealtime when the running mode began (Sunset progress)
     var palette by mutableStateOf(store.syncPal); private set
     var art by mutableStateOf<List<String>?>(null); private set // palette from the current track's cover, overrides [palette]
     private var palRgb = palette.map(::rgbOf)
@@ -59,7 +58,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     var phoneSource = false; private set
     private var pendingPower: Boolean? = null // tile asked for on/off before the strip was connected
     private val main = Handler(Looper.getMainLooper())
-    // Evening modes tick on a timer; without this the CPU sleeps with the screen off and the light freezes (Sunset would not end on time).
+    // Evening modes tick on a timer; without this the CPU sleeps with the screen off and the light freezes.
     private val wake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lantern:mode").apply { setReferenceCounted(false) }
     var syncMode by mutableStateOf(pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0])
     var powered by mutableStateOf(true); private set // what the strip is really doing, for the On/Off button
@@ -138,7 +137,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     private fun begin(name: String, body: suspend CoroutineScope.() -> Unit, io: Boolean = false) {
         job?.cancel()
-        running = name; last = -1; startedAt = SystemClock.elapsedRealtime()
+        running = name; last = -1
         if (!powered) setPower(true)
         ble.send("b", Cmd.bright(store.bright))
         ble.fast(io) // io = music or screen sync
@@ -147,19 +146,19 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         app.startForegroundService(Intent(app, LanternService::class.java)) // reads [running] for the service type
     }
 
-    // restore = false when the mode already switched the strip off itself (Sunset end).
-    fun stop(restore: Boolean = true) {
+    fun stop() {
         job?.cancel(); job = null
         wake.release(); ble.fast(false)
         if (running != null) {
             running = null; live = LiveState(); autoName = ""; autoStarted = false; phoneSource = false
             app.stopService(Intent(app, LanternService::class.java))
-            if (restore) sendSaved()
+            sendSaved()
         }
         (app as LanternApp).checkIdle()
     }
 
     fun startMode(name: String) {
+        if (name !in MODES) return // e.g. a scene saved with a mode that was since removed
         val w = when (name) {
             "Candle" -> Wander(CANDLE, 0.35f, 0.35f)
             "Fireplace" -> Wander(FIRE, 0.5f, 0.6f)
@@ -169,22 +168,19 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         val t0 = SystemClock.elapsedRealtime()
         begin(name, {
             while (isActive) {
-                val c = frame(name, w, (SystemClock.elapsedRealtime() - t0) / 1000f)
-                if (c == null) { setPower(false); stop(false); break }
-                push(c)
+                push(frame(name, w, (SystemClock.elapsedRealtime() - t0) / 1000f))
                 delay(100)
             }
         })
     }
 
-    private fun frame(name: String, w: Wander?, t: Float): FloatArray? {
+    private fun frame(name: String, w: Wander?, t: Float): FloatArray {
         val sp = store.mspeed / 40f
         return when (name) {
             "Slow fade" -> cyc(store.fade.map(::rgbOf), t * sp / 6)
             "Breathing" -> scale(rgbOf(store.color), 0.12f + 0.88f * sin(t * sp * PI.toFloat() / 4).pow(2))
             "Ocean" -> mix(OCEAN_A, OCEAN_B, (sin(t * sp * 0.6f) + sin(t * sp * 0.23f)) / 4 + 0.5f)
             "Aurora" -> cyc(AURORA, t * sp / 8)
-            "Sunset" -> { val d = store.sunsetMin * 60f; if (t >= d) null else cyc(SUNSET, t / d * 3) }
             "Breathing guide" -> scale(rgbOf(store.color), 0.08f + 0.92f * guideLevel(t))
             else -> w!!.next()
         }

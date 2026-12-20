@@ -35,11 +35,10 @@ class Wander(private val pal: List<FloatArray>, private val rate: Float, private
     }
 }
 
-val MODES = listOf("Slow fade", "Breathing", "Candle", "Fireplace", "Ocean", "Aurora", "Lava lamp", "Sunset", "Breathing guide")
+val MODES = listOf("Slow fade", "Breathing", "Candle", "Fireplace", "Ocean", "Aurora", "Lava lamp", "Breathing guide")
 val CANDLE = listOf(rgbF(255, 120, 30), rgbF(255, 90, 10), rgbF(255, 150, 50))
 val FIRE = listOf(rgbF(255, 60, 0), rgbF(255, 110, 0), rgbF(200, 30, 0), rgbF(255, 150, 20))
 val LAVA = listOf(rgbF(255, 40, 0), rgbF(255, 110, 0), rgbF(230, 0, 120), rgbF(255, 0, 60))
 val AURORA = listOf(rgbF(20, 200, 120), rgbF(0, 160, 170), rgbF(120, 40, 200), rgbF(40, 220, 160))
-val SUNSET = listOf(rgbF(255, 140, 40), rgbF(255, 80, 90), rgbF(150, 40, 160), rgbF(0, 0, 0))
 val OCEAN_A = rgbF(0, 40, 120)
 val OCEAN_B = rgbF(0, 150, 160)
