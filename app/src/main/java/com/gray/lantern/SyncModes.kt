@@ -212,6 +212,7 @@ class SyncEngine {
     private var off = 0
     private var old: Triple<SyncMode, SyncState, Int>? = null
     private var fade = 0f
+    val quiet get() = state.quiet // seconds of silence, for the live stats
 
     // [offset] rotates the starting palette colour.
     fun frame(m: SyncMode, a: Audio, pal: List<FloatArray>, offset: Int, dtMs: Long, trim: Float, cut: Boolean): FloatArray {

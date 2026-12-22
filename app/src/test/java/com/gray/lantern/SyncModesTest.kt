@@ -207,4 +207,11 @@ class SyncModesTest {
         assertTrue("$low $high", low.first in 6..9 && low.second == 0)
         assertTrue("$low $high", high.second in 6..9 && high.first == 0)
     }
+
+    @Test fun engineReportsSilence() {
+        val e = SyncEngine()
+        val pal = listOf(rgbF(255, 0, 0), rgbF(0, 0, 255))
+        repeat(20) { e.frame(PRESETS[0], Audio(0f, 0f, 0f, 0f, false), pal, 0, 50, 1f, true) }
+        assertEquals(1f, e.quiet, 0.01f)
+    }
 }

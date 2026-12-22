@@ -231,7 +231,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             }
             val buf = ShortArray(1024) // samples are analysed and dropped, never stored
             val tempo = AubioTempo.create(rate) // null if the native library is missing
-            val an = Analyzer(rate, tempo); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
+            val an = Analyzer(rate, tempo); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
             val gap = 1000L / store.syncRate // read once per start
             var beat = false; var kick = false; var snare = false; var hat = false; var lastSend = 0L
             val dd = DropDetector(); var burstUntil = 0L
@@ -263,7 +263,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val c = if (now < burstUntil) WHITE else frame
                     beat = false; kick = false; snare = false; hat = false
                     val k = packRgb(c); val nm = if (auto) dj.style else ""; val sec = dj.section
-                    val ls = lt.frame(now, a, k, (a.level * trim).coerceIn(0f, 1f), st.quiet, an.gain.peak)
+                    val ls = lt.frame(now, a, k, (a.level * trim).coerceIn(0f, 1f), engine.quiet, an.gain.peak)
                     // hop to main only on change; the running check drops a post that lands after stop() restored the saved colour
                     if (k != posted || ls != null || nm != autoName || sec != autoSection) { posted = k; main.post { if (running == MIC) { push(c); autoName = nm; autoSection = sec; if (ls != null) live = ls } } }
                 }
