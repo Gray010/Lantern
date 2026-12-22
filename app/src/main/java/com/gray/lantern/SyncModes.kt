@@ -21,6 +21,10 @@ data class SyncMode(val name: String, val from: From, val reacts: Reacts, val mo
 
 val PRESETS = listOf(
     SyncMode("Pulse", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true),
+    SyncMode("Kick & snare", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true),
+    SyncMode("Sparkle", From.PALETTE, Reacts.VOLUME, Motion.STEP, 50, true),
+    SyncMode("Tempo wash", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 50, true),
+    SyncMode("Ember", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 30, true),
     SyncMode("Spectrum", From.SPECTRUM, Reacts.VOLUME, Motion.DRIFT, 50, true),
     SyncMode("Beat flash", From.PALETTE, Reacts.BEAT, Motion.FLASH, 10, true),
     SyncMode("Smooth flow", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 30, true),
@@ -28,10 +32,17 @@ val PRESETS = listOf(
 
 fun allSyncModes(custom: List<SyncMode>) = PRESETS + custom
 
-// Not a real mode: Runner swaps in a preset every ~8 s (see AutoPicker).
+// Not a real mode: Runner swaps in a preset as the music changes (see AutoDj).
 val AUTO = SyncMode("Auto", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true)
 
-fun pickableModes(custom: List<SyncMode>) = allSyncModes(custom) + AUTO
+fun pickableModes(custom: List<SyncMode>) = listOf(AUTO) + allSyncModes(custom)
+
+// A saved style whose name is now built in is renamed, and a selection pointing at it follows.
+fun unclash(custom: List<SyncMode>, sel: String): Pair<List<SyncMode>, String> {
+    val taken = pickableModes(emptyList()).map { it.name }.toSet()
+    fun free(n: String) = if (n in taken) "$n (mine)" else n
+    return custom.map { it.copy(name = free(it.name)) } to (if (custom.any { it.name == sel }) free(sel) else sel)
+}
 
 // Stored as "name|from|reacts|motion|speed"; the UI strips '|' from names.
 fun SyncMode.encode() = "$name|${from.name}|${reacts.name}|${motion.name}|$speed"
@@ -39,7 +50,22 @@ fun decodeMode(s: String) = s.split("|").let { SyncMode(it[0], From.valueOf(it[1
 
 // One analysed block of audio: overall rms, three band levels (tilted so treble is visible), a beat flag and the
 // auto-gained level (rms / running peak, 0..1) that drives the colours.
-data class Audio(val rms: Float, val bass: Float, val mid: Float, val treble: Float, val beat: Boolean, val level: Float = rms)
+data class Audio(
+    val rms: Float, val bass: Float, val mid: Float, val treble: Float, val beat: Boolean, val level: Float = rms,
+    val kick: Boolean = false, val snare: Boolean = false, val hat: Boolean = false, val bpm: Float = 0f, // band onsets; bpm 0 = unknown
+)
+
+// An onset in one band: well above its recent average, at most 4 a second.
+private class Rise {
+    private var avg = 0f
+    private var last = -1000L
+    fun hit(v: Float, floor: Float, now: Long): Boolean {
+        val h = v > floor && v > avg * 1.7f && now - last >= 250
+        avg += (v - avg) * 0.2f
+        if (h) last = now
+        return h
+    }
+}
 
 // Running peak of rms: instant attack, ~5 s release, so quiet and loud sources both reach the full 0..1 range.
 class AutoGain {
@@ -68,6 +94,7 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
     private var lastBeat = 0L
     private var seen = 0L
     private var onset = false
+    private val low = Rise(); private val midR = Rise(); private val high = Rise()
     private val x = FloatArray(FRAME)
     private val ev = AudioEvent(TarsosDSPAudioFormat(rate.toFloat(), 16, 1, true, false)).also { it.floatBuffer = x }
     // 0.3 = TarsosDSP's default peak threshold; it keeps the compressed-kick test at 8 beats in 4 s (7 at 0.5, 12 at 0.2)
@@ -96,7 +123,11 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
         }
         val beat = hit && now - lastBeat > 250 && r > 0.01f
         if (beat) lastBeat = now
-        return Audio(r, bass, band(2f, 500, 1000, 2000), band(4f, 4000, 8000, 12000), beat, gain.norm(r, now))
+        val mid = band(2f, 500, 1000, 2000); val treble = band(4f, 4000, 8000, 12000)
+        val level = gain.norm(r, now)
+        val floor = if (r > 0.01f) gain.peak * 0.15f else Float.MAX_VALUE
+        val kick = low.hit(bass, floor, now); val body = midR.hit(mid, floor, now); val hat = high.hit(treble, floor, now)
+        return Audio(r, bass, mid, treble, beat, level, kick, body || hat, hat)
     }
 
     // Amplitude of a single frequency in the block.
@@ -115,9 +146,16 @@ class SyncState {
     var quiet = 0f // seconds of silence
     var gain = 1f // 1 = normal, 0 = dark after long silence
     val bands = FloatArray(3)
+    var drum = 0 // Kick & snare: palette colour being held
+    var glint = 0f // Sparkle: seconds of white left
+    var sinceGlint = 1f
+    var ember = 0f
 }
 
 private const val QUIET = 0.004f // rms below this counts as silence
+private val DEEP_ORANGE = rgbF(255, 60, 0)
+private val AMBER = rgbF(255, 150, 30)
+private val GLINT = rgbF(255, 255, 255)
 
 // Colour (0..255) for one frame; brightness is the strip's own setting. dtMs since the previous frame; trim scales the auto-gained level.
 fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: Long, trim: Float): FloatArray {
@@ -126,6 +164,26 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
     s.gain = if (s.quiet >= 2f) max(0f, s.gain - dt * 2) else 1f // fade out over 0.5 s after 2 s of silence; back at once with sound
     val lvl = (a.level * trim).coerceIn(0f, 1f)
     s.flash = max(0f, s.flash - dt / (0.12f + m.speed * 0.0028f)) // linear to fully dark: 120 ms at speed 0, 400 ms at 100
+    val soft = (0.7f + 0.3f * lvl) * s.gain
+    if (m.builtin) when (m.name) {
+        "Kick & snare" -> {
+            if (a.kick) s.drum = 0 else if (a.snare) s.drum = 1
+            return scale(pal[s.drum % pal.size], soft)
+        }
+        "Sparkle" -> {
+            s.glint = max(0f, s.glint - dt); s.sinceGlint += dt
+            if (a.hat && s.sinceGlint >= 0.4f) { s.glint = 0.1f; s.sinceGlint = 0f } // at most 2.5 glints a second
+            return if (s.glint > 0f) scale(mix(pal[0], GLINT, 0.8f), s.gain) else scale(pal[0], soft)
+        }
+        "Tempo wash" -> {
+            s.target += dt * (if (a.bpm in 40f..220f) a.bpm else 90f) / 240f // one colour per 4 beats
+            return scale(cyc(pal, s.target), soft)
+        }
+        "Ember" -> {
+            s.ember += (lvl - s.ember) * min(1f, dt * 1.5f)
+            return scale(mix(DEEP_ORANGE, AMBER, s.ember), (0.7f + 0.3f * s.ember) * s.gain)
+        }
+    }
     if (m.reacts == Reacts.BEAT) {
         if (a.beat) { s.target += 1; s.flash = 1f }
     } else {
@@ -134,11 +192,7 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
     }
     val ease = min(1f, dt * (1 + m.speed / 10f))
     s.phase += (s.target - s.phase) * ease
-    val env = when (m.motion) {
-        Motion.STEP -> 0.45f + 0.55f * lvl
-        Motion.FLASH -> max(s.flash, 0.15f * lvl) // dim glow between beats, so playing music never leaves the strip black
-        Motion.DRIFT -> 0.4f + 0.6f * lvl
-    }
+    val env = if (m.motion == Motion.FLASH) 0.35f + 0.65f * s.flash else 0.7f + 0.3f * lvl
     val base = if (m.from == From.SPECTRUM) {
         val k = if (m.motion == Motion.DRIFT) ease else 1f
         s.bands[0] += (a.bass - s.bands[0]) * k; s.bands[1] += (a.mid - s.bands[1]) * k; s.bands[2] += (a.treble - s.bands[2]) * k
@@ -147,4 +201,33 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
     } else if (m.motion == Motion.DRIFT) cyc(pal, s.phase)
     else pal[Math.floorMod(floor(s.target).toInt(), pal.size)]
     return scale(base, env * s.gain)
+}
+
+const val CROSSFADE_S = 1.1f
+
+// Plays one mode at a time; a change of mode blends the old one out over CROSSFADE_S unless it is a cut.
+class SyncEngine {
+    private var mode: SyncMode? = null
+    private var state = SyncState()
+    private var off = 0
+    private var old: Triple<SyncMode, SyncState, Int>? = null
+    private var fade = 0f
+    val quiet get() = state.quiet // seconds of silence, for the live stats
+
+    // [offset] rotates the starting palette colour.
+    fun frame(m: SyncMode, a: Audio, pal: List<FloatArray>, offset: Int, dtMs: Long, trim: Float, cut: Boolean): FloatArray {
+        val prev = mode
+        if (prev != null && prev.name != m.name) {
+            old = if (cut) null else Triple(prev, state, off)
+            state = SyncState().also { it.quiet = state.quiet; it.gain = state.gain }
+            fade = 0f
+        }
+        mode = m; off = offset
+        fun rot(k: Int) = List(pal.size) { pal[(it + k) % pal.size] }
+        val c = syncFrame(m, state, a, rot(offset), dtMs, trim)
+        val o = old ?: return c
+        fade += dtMs / 1000f / CROSSFADE_S
+        if (fade >= 1f) { old = null; return c }
+        return mix(syncFrame(o.first, o.second, a, rot(o.third), dtMs, trim), c, fade)
+    }
 }

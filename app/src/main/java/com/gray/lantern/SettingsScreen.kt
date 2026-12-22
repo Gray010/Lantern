@@ -1,13 +1,15 @@
-@file:OptIn(ExperimentalLayoutApi::class)
-
 package com.gray.lantern
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -22,19 +24,32 @@ import androidx.compose.ui.unit.dp
 private val ORDERS = listOf("RGB", "RBG", "GRB", "GBR", "BRG", "BGR")
 private val CH = listOf('R' to "Red", 'G' to "Green", 'B' to "Blue")
 
+// A row of the settings list: title, small print, control on the right, hairline underneath.
 @Composable
-private fun SetRow(title: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) =
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp), Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) { T(title, 13); T(sub, 11, Dim) }
-        Toggle(on, title, onChange = onChange)
+private fun SetLine(title: String, sub: String, modifier: Modifier = Modifier, control: @Composable () -> Unit) =
+    Column(modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(vertical = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) { T(title); T(sub, 12, Dim) }
+            control()
+        }
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Frost.copy(alpha = 0.08f)))
     }
 
 @Composable
-private fun <V> Choice(opts: List<Pair<String, V>>, cur: V, onPick: (V) -> Unit) =
-    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Arrangement.spacedBy(0.dp)) { opts.forEach { (l, v) -> Pill(l, cur == v, { onPick(v) }) } }
+private fun SetRow(title: String, sub: String, on: Boolean, onChange: (Boolean) -> Unit) = SetLine(title, sub) { Toggle(on, title, onChange = onChange) }
 
 @Composable
-fun SettingsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
+private fun LinkRow(title: String, sub: String, onClick: () -> Unit) =
+    SetLine(title, sub, Modifier.press(onClick)) { Box(Modifier.offset(x = 6.dp)) { Ico("M9 5l7 7-7 7", 18.dp, Dim) } } // flush with the switches
+
+private val SUBPAGES = mapOf(
+    "strip" to "Strip and connection", "order" to "Colour order", "startup" to "Startup",
+    "notify" to "Notification and tile", "rates" to "Send rates", "backup" to "Back up and restore",
+)
+
+// [page] is "" for the list, otherwise a key of SUBPAGES.
+@Composable
+fun SettingsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, page: String, go: (String) -> Unit, back: () -> Unit) {
     var ver by remember { mutableIntStateOf(0) } // bumped by reset so every remembered value re-reads the store
     key(ver) {
         var pins by remember { mutableStateOf(store.pins) }
@@ -67,95 +82,88 @@ fun SettingsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui) {
             else { bad = true; seen = ""; step = 1; lit(1) }
         }
 
-        Cap("PIN SEQUENCE")
-        Glass {
-            T("If Red doesn't look red, run Find pin order below, or pick the order that makes the test colours right.", 12, Dim)
-            Choice(ORDERS.map { it to it }, pins) { pins = it; store.pins = it; applyCmd() }
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                CH.forEach { (c, n) ->
-                    val rgb = intArrayOf(if (c == 'R') 255 else 0, if (c == 'G') 255 else 0, if (c == 'B') 255 else 0)
-                    Pill(n, false, { runner.stop(); ble.send("c", Cmd.color(rgb[0], rgb[1], rgb[2])) }, Modifier.weight(1f), enabled = ble.connected)
+        PageHead(SUBPAGES[page] ?: "Settings", if (page.isEmpty()) null else back)
+        when (page) {
+            "order" -> {
+                T("If Red doesn't look red, run Find pin order below, or pick the order that makes the test colours right.", 12, Dim)
+                Segmented(ORDERS.map { it to it }, pins) { pins = it; store.pins = it; applyCmd() }
+                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+                    CH.forEach { (c, n) ->
+                        val rgb = intArrayOf(if (c == 'R') 255 else 0, if (c == 'G') 255 else 0, if (c == 'B') 255 else 0)
+                        Btn(n, { runner.stop(); ble.send("c", Cmd.color(rgb[0], rgb[1], rgb[2])) }, Modifier.weight(1f), primary = false, enabled = ble.connected)
+                    }
                 }
-            }
-            if (step == 0) {
-                Pill("Find pin order", false, { bad = false; seen = ""; step = 1; lit(1) }, Modifier.fillMaxWidth(), enabled = ble.connected)
-                if (bad) T("Not a valid order, try again", 12, Magenta)
-            } else {
-                T("Step $step of 3: which colour is the strip showing?", 13)
-                Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { CH.forEach { (c, n) -> Pill(n, false, { answer(c) }, Modifier.weight(1f)) } }
-                Pill("Cancel", false, { step = 0; seen = ""; repush() }, Modifier.fillMaxWidth())
-            }
-        }
-
-        Cap("COLOUR FORMAT")
-        Glass {
-            T("Bytes 1 and 7 of the colour command. Leave on 00/00 unless the colours look wrong in every order.", 12, Dim)
-            Choice(FORMATS.map { it to it }, fmt) { fmt = it; store.fmt = it; applyCmd() }
-        }
-
-        Cap("STRIP & CONNECTION")
-        Glass {
-            T("Saved strip ${store.mac}", 12, Dim, mono = true)
-            SetRow("Connect when the app opens", "Goes straight to the saved strip", onOpen) { onOpen = it; store.connectOnOpen = it }
-            Pill("Pair a different strip", false, { ui.pair() }, Modifier.fillMaxWidth())
-            T("Write type", 13)
-            Choice(listOf("Auto" to Ble.WRITE_AUTO, "With response" to Ble.WRITE_WITH_RESPONSE, "Without" to Ble.WRITE_NO_RESPONSE), wm) { wm = it; store.writeMode = it; ble.writeMode = it }
-            T("Disconnect when idle (minutes)", 13)
-            Choice(listOf("1" to 1, "5" to 5, "15" to 15, "30" to 30, "Never" to 0), idle) { idle = it; store.idleMin = it }
-        }
-
-        Cap("MUSIC")
-        Glass {
-            SetRow("Drop detection", "White burst when the drop lands", drops) { drops = it; store.drops = it }
-            SetRow("Auto-start sync", "Offers sync when music starts; stops 10 s after it ends", autoSync) { autoSync = it; ui.setAutoSync(it) }
-            SetRow("Album art palette", "Sync colours follow the playing track's cover", art) { art = it; runner.useArt(it) }
-        }
-
-        Cap("SEND RATES")
-        Glass {
-            T("Evening modes, updates per second", 13)
-            Choice(listOf(5, 10, 15, 20).map { "$it" to it }, mr) { mr = it; store.modeRate = it }
-            T("Mic and phone sync, updates per second", 13)
-            Choice(listOf(10, 15, 20).map { "$it" to it }, sr) { sr = it; store.syncRate = it }
-            T("Takes effect the next time a mode or sync starts.", 11, Dim)
-        }
-
-        Cap("STARTUP")
-        Glass {
-            T("When the strip connects", 13)
-            Choice(listOf("Restore colour" to "restore", "Restore + turn on" to "on", "Do nothing" to "none"), onConn) { onConn = it; store.onConnect = it }
-            T("Open on tab", 13)
-            Choice(TABS.mapIndexed { i, t -> t.first to i }, startTab) { startTab = it; store.startTab = it }
-            SetRow("Show Lab tab", "Hides the Lab tab from the bar", showLab) { showLab = it; ui.setShowLab(it) }
-        }
-
-        Cap("NOTIFICATION & TILE")
-        Glass {
-            SetRow("Notification controls", "Buttons and media style on the running notification. Takes effect the next time a mode starts.", nc) { nc = it; store.notifControls = it }
-            T("Tile tap", 13)
-            Choice(listOf("Power" to "power", "Last mode" to "last"), tileAct) { tileAct = it; store.tileAction = it }
-            T("Last mode starts (or stops) the last evening mode you ran; with none yet it opens the app.", 11, Dim)
-        }
-
-        Cap("BACKUP & RESTORE")
-        Glass {
-            T("Saves every setting, scene, preset, palette, sync mode and the saved strip to a file you choose. Restore replaces all of them.", 12, Dim)
-            Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                Pill("Back up", false, { ui.backup() }, Modifier.weight(1f))
-                Pill("Restore", false, { ui.restore() }, Modifier.weight(1f))
-            }
-        }
-
-        Cap("RESET")
-        Glass {
-            T("Resets this page only. Saved strip, scenes, presets and palettes are kept.", 12, Dim)
-            Pill(if (confirm) "Tap again to reset" else "Reset settings", confirm, {
-                if (!confirm) confirm = true
-                else {
-                    store.resetSettings(); ui.setAutoSync(false); runner.useArt(false)
-                    ui.setShowLab(true); store.applyCmd(); ble.writeMode = store.writeMode; repush(); ver++
+                if (step == 0) {
+                    Btn("Find pin order", { bad = false; seen = ""; step = 1; lit(1) }, Modifier.fillMaxWidth(), primary = false, enabled = ble.connected)
+                    if (bad) T("Not a valid order, try again", 12)
+                } else {
+                    T("Step $step of 3: which colour is the strip showing?")
+                    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) { CH.forEach { (c, n) -> Btn(n, { answer(c) }, Modifier.weight(1f), primary = false) } }
+                    Btn("Cancel", { step = 0; seen = ""; repush() }, Modifier.fillMaxWidth(), primary = false)
                 }
-            }, Modifier.fillMaxWidth())
+                SectionHead("Colour format")
+                T("Bytes 1 and 7 of the colour command. Leave on 00/00 unless the colours look wrong in every order.", 12, Dim)
+                Segmented(FORMATS.map { it to it }, fmt) { fmt = it; store.fmt = it; applyCmd() }
+            }
+            "strip" -> {
+                T(ble.state)
+                T("Saved strip ${store.mac}", 12, Dim, mono = true)
+                Btn(if (ble.connected) "Disconnect" else "Connect", { if (ble.connected) ble.disconnect() else ui.connect() }, Modifier.fillMaxWidth(), primary = !ble.connected)
+                Btn("Pair a different strip", { ui.pair() }, Modifier.fillMaxWidth(), primary = false)
+                T("Write type")
+                Segmented(listOf("Auto" to Ble.WRITE_AUTO, "With response" to Ble.WRITE_WITH_RESPONSE, "Without" to Ble.WRITE_NO_RESPONSE), wm) { wm = it; store.writeMode = it; ble.writeMode = it }
+                T("Disconnect when idle (minutes)")
+                Segmented(listOf("1" to 1, "5" to 5, "15" to 15, "30" to 30, "Never" to 0), idle) { idle = it; store.idleMin = it }
+            }
+            "rates" -> {
+                T("Evening modes, updates per second")
+                Segmented(listOf(5, 10, 15, 20).map { "$it" to it }, mr) { mr = it; store.modeRate = it }
+                T("Mic and phone sync, updates per second")
+                Segmented(listOf(10, 15, 20).map { "$it" to it }, sr) { sr = it; store.syncRate = it }
+                T("Takes effect the next time a mode or sync starts.", 12, Dim)
+            }
+            "startup" -> {
+                T("When the strip connects")
+                Segmented(listOf("Restore colour" to "restore", "Restore + turn on" to "on", "Do nothing" to "none"), onConn) { onConn = it; store.onConnect = it }
+                T("Open on tab")
+                Segmented(TABS.mapIndexed { i, t -> t.first to i }, startTab) { startTab = it; store.startTab = it }
+            }
+            "notify" -> {
+                SetRow("Notification controls", "Buttons and media style on the running notification. Takes effect the next time a mode starts.", nc) { nc = it; store.notifControls = it }
+                T("Tile tap")
+                Segmented(listOf("Power" to "power", "Last mode" to "last"), tileAct) { tileAct = it; store.tileAction = it }
+                T("Last mode starts (or stops) the last evening mode you ran; with none yet it opens the app.", 12, Dim)
+            }
+            "backup" -> {
+                T("Saves every setting, scene, preset, palette, sync style and the saved strip to a file you choose. Restore replaces all of them.", 12, Dim)
+                Btn("Save to a file", { ui.backup() }, Modifier.fillMaxWidth(), primary = false)
+                Btn("Restore from a file", { ui.restore() }, Modifier.fillMaxWidth(), primary = false)
+            }
+            else -> {
+                Column {
+                    SetRow("Connect when the app opens", "Goes straight to your strip", onOpen) { onOpen = it; store.connectOnOpen = it }
+                    SetRow("Auto-start sync", "Offers sync when music starts; stops 10 s after it ends", autoSync) { autoSync = it; ui.setAutoSync(it) }
+                    SetRow("Drop burst", "White flash when the drop lands", drops) { drops = it; store.drops = it }
+                    SetRow("Album art palette", "Sync colours follow the playing track's cover", art) { art = it; runner.useArt(it) }
+                    SetRow("Show Lab", "Test tools and live stats", showLab) { showLab = it; ui.setShowLab(it) }
+                }
+                Column(Modifier.padding(top = 8.dp)) {
+                    LinkRow("Strip and connection", "Pairing, write type, idle disconnect") { go("strip") }
+                    LinkRow("Colour order", "Fix wrong colours, now $pins") { go("order") }
+                    LinkRow("Startup", "What happens on connect, which tab opens") { go("startup") }
+                    LinkRow("Notification and tile", "Buttons and what the tile does") { go("notify") }
+                    LinkRow("Send rates", "Effects $mr a second, music $sr") { go("rates") }
+                    LinkRow("Back up and restore", "Save everything to a file") { go("backup") }
+                }
+                T("Reset keeps the saved strip, scenes, presets and palettes.", 12, Dim)
+                Btn(if (confirm) "Tap again to reset" else "Reset settings", {
+                    if (!confirm) confirm = true
+                    else {
+                        store.resetSettings(); ui.setAutoSync(false); runner.useArt(false)
+                        ui.setShowLab(true); store.applyCmd(); ble.writeMode = store.writeMode; repush(); ver++
+                    }
+                }, Modifier.fillMaxWidth(), primary = confirm)
+            }
         }
     }
 }

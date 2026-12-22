@@ -88,6 +88,10 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | BPM for Auto mode from aubio `aubio_tempo` (native, vendored 0.4.9 in `app/src/main/cpp`, built by CMake/NDK, arm64-v8a + armeabi-v7a); `LiveTracker` median gap is the fallback | real tempo tracker; `AubioTempo.create` returns null if the library will not load, so the Java path still runs |
 | Compose BOM 2026.06.01 (newest on AGP 8); not 2026.08+ | 2026.08+ needs AGP 9 + compileSdk 37 = toolchain migration |
 | UI (PR #2): AMOLED true-black background (`Void` = black, `Raised` #121214 for dialogs), springs/haptics/cross-fade polish; app icon = vector adaptive glowing lantern (cyan→indigo→magenta glass, flame) with monochrome themed layer | user asked for Apple-design polish, AMOLED and an icon |
+| Sync envelopes: low point 70% (`0.70 + 0.30*level`), Flash motion 35%; default brightness 80 for new installs only (updated installs keep 60 or their saved value) | strip looked under-lit |
+| Built-in styles: Auto, Pulse, Kick & snare, Sparkle, Tempo wash, Ember, Spectrum, Beat flash, Smooth flow; a saved custom style with a new built-in name is renamed "<name> (mine)" | approved redesign |
+| Auto (`AutoDj`): last 2 s vs 12 s → calm / groove / build-up / peak; skips the 2 last styles; max 28 s; changes on a beat with 1.1 s crossfade; a drop cuts at once. The 0.6 s white burst follows the Drop detection setting (off by default) | respects his setting |
+| Redesign: true black, lamp header + full-screen glow, pale pill buttons, striped previews, Styles gallery and editor pages, Settings sub-pages, music stats in Lab; margin 20 dp, spacing 4/8/12/16/24; his values: 24 drawn LEDs, title 47 sp, tile corners 20 dp, preview 25 dp / 11 dp, tile padding 4 dp, Music hero 320 dp | approved mock + his tweaks |
 
 ## 7. Changed / rejected
 - Web page / hosting (GitHub Pages, Netlify) → native Android app
@@ -103,6 +107,8 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - ❌ Sunset mode (removed 2026-12-20; old scenes with it are ignored, not crashed)
 - Hard-coded MAC only → companion pairing + saved strip (old MAC kept as default)
 - Debug APK in CI → release APK
+- Auto picking one of 4 presets every ~8 s by BPM/energy scores (`AutoPicker`) → section-based `AutoDj`
+- Colour ring on Home → hue + saturation sliders (approved redesign)
 - Saving slider values only on drag end ❌ (SharedPreferences already coalesces apply())
 
 ## 8. Data & facts (exact)
@@ -129,12 +135,12 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Presets: Candle `#ff7a1a`, Amber `#ffb347`, Dusk `#ff5e62`, Lavender `#9b7bff`, Warm white `#ffd6a0`. Default fade palette `#ff7a1a`, `#ff3d5e`, `#9b5cff`, `#ffb347`.
 - Build stack: AGP 8.13.2, Kotlin 2.1.0, Gradle 8.14.3 (CI setup-gradle, no wrapper), Compose BOM 2026.06.01, activity-compose 1.13.1, compileSdk 36, targetSdk 35, minSdk 33. NDK + CMake 3.22.1 (AGP default NDK, installed by CI) for `liblantern_aubio` (`lantern_aubio`, abiFilters arm64-v8a/armeabi-v7a, 16 KB page aligned). CI: `testDebugUnitTest assembleRelease`, release minified + shrunk.
 - Manifest permissions: BLUETOOTH_CONNECT, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS, RECORD_AUDIO, WAKE_LOCK; feature `companion_device_setup` (not required). Service `.LanternService` type `connectedDevice|microphone|mediaProjection`; also `.LanternTile` (QS tile) and `.ArtListener` (notification listener, album art).
-- Unit tests: 39 (incl. `QueueTest` for `WriteQueue`), all pass.
+- Unit tests: run by CI (`testDebugUnitTest`), incl. `QueueTest`, envelope floors, new styles and `AutoDj`.
 
 ## 9. People, terms & names
 - **People:** Gray (user).
 - **Terms & nicknames:** Magic Lantern = official app; "dingo" = Gray's jab when Claude errs; RGBIC = multi-colour addressable strip; "ML format" = 07/10.
-- **Names in use:** repo `gray010/lantern`, last branch `claude/stoic-keller-c4wlhy` (merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com for version checks; no setup script, builds stay in CI); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `SyncModes.kt`, `Smart.kt`, `Live.kt`, `AubioTempo.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
+- **Names in use:** repo `gray010/lantern`, last branch `claude/stoic-keller-c4wlhy` (merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com for version checks; no setup script, builds stay in CI); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `SyncModes.kt`, `Smart.kt`, `Parts.kt` (shared UI), `GlowScreen.kt`, `Live.kt`, `AubioTempo.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
 
 ## 10. Work state
 | Item | Status | Version / location | Notes |
@@ -144,12 +150,14 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | v3–v3.2 (phone audio, sync builder, Auto mode, drop detection, glass UI, scenes, QS tile, notification controls, auto-start sync, album-art/photo palettes, screen colour, pixel probe) | merged | `91dd725` | device status not recorded in this handoff |
 | Optimisation pass + companion pairing/saved strip + Compose bump + Sunset removal | built and tests pass, merged to main, **untested on device/strip** | merge of `claude/stoic-keller-c4wlhy` | see Decisions; risks: pairing dialog lists all BLE devices; tile state can be wrong if a tile tap fails to connect |
 | Beat detection upgrade: TarsosDSP onsets + aubio tempo/BPM | written, **not built or run** (no SDK in container; C side compiled with host gcc, onset thresholds checked with a Java harness); CI must pass, then test on device | branch `claude/adoring-cannon-tadfwm` | check beats on real music, `AubioTempo` loads on the phone, APK size |
+| v4.0: brightness fix, 4 new styles, new Auto, redesign + symmetry pass, README | merged to main 2026-12-22 on Gray's request, **untested on the real phone and strip; UI never seen rendered** | merge of `claude/focused-thompson-apqy6m` | GitHub reported the repo as **public** on 2026-12-22 although the signing key is committed: Gray to decide (make private, or replace the key) |
 | `docs/protocol.md` | done | main | update with new findings |
 | Old web page `index.html` | retired | not in repo | mode maths ported to `Modes.kt`/`Runner.kt` |
 | Effect ID map | not started | — | use Tests tab explorer |
 | Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
+0. Gray installs the v4.0 release APK and checks: strip brightness in sync, the four new styles, Auto (changes, drop cut), and every screen's layout on the Samsung.
 1. **Next action:** Gray installs the latest release APK and tests: evening modes with screen off (no freezing), pairing dialog + saved strip, connect on open, Bluetooth off/on auto-reconnect, idle disconnect + QS tile toggle, music/screen sync latency; collect bugs one at a time before any fix build.
 2. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
 3. Later: AGP 9 migration for Compose 2026.08+; app-specific baseline profile (needs device/emulator).

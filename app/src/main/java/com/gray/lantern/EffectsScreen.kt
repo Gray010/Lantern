@@ -2,17 +2,15 @@ package com.gray.lantern
 
 import android.graphics.Color as AColor
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -26,39 +24,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RadialGradientShader
-import androidx.compose.ui.graphics.Shader
-import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.unit.dp
 
-// Radial gradient placed in tile fractions (cx, cy, radius as a share of the width).
-private fun radial(cx: Float, cy: Float, r: Float, vararg stops: Pair<Float, Color>): Brush = object : ShaderBrush() {
-    override fun createShader(size: Size): Shader = RadialGradientShader(
-        Offset(size.width * cx, size.height * cy), size.width * r, stops.map { it.second }, stops.map { it.first },
-    )
-}
-
-private fun c(v: Long) = Color(0xFF000000 or v)
-
-private class Tile(val name: String, val sub: String, val brushes: List<Brush>, val base: Color = Color.Transparent)
-
-private val TILES = listOf(
-    Tile("Candle", "Gentle flicker", listOf(radial(0.5f, 0.55f, 0.5f, 0f to c(0xFFF1C0), 0.4f to c(0xFF9A2E), 0.8f to c(0x3A1504), 1f to c(0x3A1504)))),
-    Tile("Fireplace", "Lively embers", listOf(radial(0.5f, 1f, 0.9f, 0f to c(0xFFD36B), 0.4f to c(0xFF4500), 0.85f to c(0x4A0A00), 1f to c(0x4A0A00)))),
-    Tile("Lava lamp", "Slow colour blobs", listOf(
-        radial(0.3f, 0.35f, 0.35f, 0f to c(0xFF3D5E), 1f to c(0xFF3D5E).copy(alpha = 0f)),
-        radial(0.7f, 0.65f, 0.4f, 0f to c(0x9B5CFF), 1f to c(0x9B5CFF).copy(alpha = 0f)),
-    ), c(0x1A0B2E)),
-    Tile("Slow fade", "Walks your colours", listOf(Brush.linearGradient(listOf(c(0xFF7A1A), c(0xFF3D5E), c(0x9B5CFF), c(0xFFB347))))),
-    Tile("Breathing", "Colour in and out", listOf(radial(0.5f, 0.5f, 0.45f, 0f to c(0xC4B0FF), 0.5f to c(0x6B4BD8), 1f to c(0x120A30)))),
-    Tile("Breathing guide", "Paced breathing", listOf(radial(0.5f, 0.5f, 0.4f, 0f to c(0xA0FFF4), 0.55f to c(0x18B5A8), 1f to c(0x062420)))),
-    Tile("Ocean", "Teal swell", listOf(Brush.verticalGradient(listOf(c(0x2BD8E8), c(0x0A6E9E), c(0x04203A))))),
-    Tile("Aurora", "Green, cyan, violet", listOf(Brush.linearGradient(listOf(c(0x051028), c(0x1DF2A0), c(0x48DBFB), c(0x9B5CFF), c(0x051028))))),
+private val EFFECTS = listOf(
+    "Candle" to "Gentle flicker", "Fireplace" to "Lively embers", "Lava lamp" to "Slow colour blobs", "Slow fade" to "Walks your colours",
+    "Breathing" to "Colour in and out", "Breathing guide" to "In 4, hold 4, out 6", "Ocean" to "Teal swell", "Aurora" to "Green, cyan, violet",
 )
 
 // Hue + saturation dialog shared by the fade colours and the sync palette.
@@ -70,11 +40,11 @@ fun HueSatDialog(title: String, initial: String, onDone: (String) -> Unit, onDis
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Raised, titleContentColor = Frost, textContentColor = Frost,
-        confirmButton = { TextButton(onClick = { onDone(hsvHex(h, s)) }) { T("OK", 14, Cyan, bold = true) } },
+        confirmButton = { TextButton(onClick = { onDone(hsvHex(h, s)) }) { T("OK", 14, Frost, bold = true) } },
         dismissButton = { TextButton(onClick = onDismiss) { T("Cancel", 14, Dim) } },
         title = { T(title, 18, head = true) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.fillMaxWidth().height(32.dp).background(hexColor(hsvHex(h, s)), RoundedCornerShape(8.dp)))
                 T("Hue", 13, Dim)
                 GSlider(h, 0f..360f, "Hue") { h = it }
@@ -86,61 +56,48 @@ fun HueSatDialog(title: String, initial: String, onDone: (String) -> Unit, onDis
 }
 
 @Composable
-fun EffectsScreen(store: Store, runner: Runner, ui: Ui) {
-    T("Evening effects", 28, head = true)
-
+fun EffectsScreen(store: Store, runner: Runner, ui: Ui, openGlow: () -> Unit) {
     val run = runner.running
-    val name = when (run) { null -> "Nothing running"; MIC -> "Music sync"; else -> run }
-    val sub = if (run != null) "Running" else "Pick a mode below"
-    Row(
-        Modifier.fillMaxWidth().glass(edge = if (run != null) Magenta.copy(alpha = 0.5f) else Edge, glow = if (run != null) Magenta.copy(alpha = 0.5f) else null).padding(12.dp),
-        Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
-    ) {
-        Box(Modifier.size(52.dp).background(Brush.verticalGradient(listOf(c(0xFFB347), c(0xFF3D5E), c(0x3A0A2A))), RoundedCornerShape(14.dp)))
-        Column(Modifier.weight(1f)) {
-            T(sub, 12, Dim)
-            T(name, 18, head = true)
-        }
-        Pill("Stop", on = false, enabled = run != null, onClick = { runner.stop() })
-    }
-
-    TILES.chunked(2).forEach { row ->
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(10.dp)) {
-            row.forEach { t ->
-                val on = run == t.name
-                val shape = RoundedCornerShape(18.dp)
-                Box(
-                    Modifier.weight(1f).height(104.dp).press({ ui.startMode(t.name) }).clip(shape).background(t.base)
-                        .let { m -> t.brushes.fold(m) { a, b -> a.background(b) } }
-                        .border(1.dp, if (on) Magenta else Edge, shape),
-                    Alignment.BottomStart,
-                ) {
-                    Column(
-                        Modifier.fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Void.copy(alpha = 0.85f)))).padding(12.dp, 22.dp, 12.dp, 10.dp),
-                    ) {
-                        T(t.name, 15, head = true, maxLines = 1)
-                        T(t.sub, 11, Frost.copy(alpha = 0.8f), maxLines = 1)
-                    }
-                }
+    Lamp(runner.light, runner.powered, openGlow) {
+        Row(Modifier.fillMaxWidth().padding(top = 116.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Title(if (run == null) "No effect" else nowName(runner, store))
+                T(
+                    if (run == null) "Tap one to run it" else EFFECTS.firstOrNull { it.first == run }?.second ?: "Sync is running",
+                    modifier = Modifier.padding(top = 8.dp),
+                )
             }
-            if (row.size == 1) Spacer(Modifier.weight(1f))
+            if (run != null) Btn("Stop", { runner.stop() })
         }
     }
 
     var mspeed by remember { mutableIntStateOf(store.mspeed) }
+    Labeled("Speed", "$mspeed%") { GSlider(mspeed.toFloat(), 1f..100f, "Mode speed") { mspeed = it.toInt(); store.mspeed = mspeed } }
+
     val fade = remember { mutableStateListOf(*store.fade.toTypedArray()) }
-    var editing by remember { mutableStateOf<Int?>(null) }
-    Glass {
-        Labeled("Speed", "$mspeed%") { GSlider(mspeed.toFloat(), 1f..100f, "Mode speed") { mspeed = it.toInt(); store.mspeed = mspeed } }
-        T("Fade colours", 14)
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(2.dp)) {
-            fade.forEachIndexed { i, col ->
-                Dot(hexColor(col), "Fade colour ${i + 1}. Tap to edit, long-press to remove", { editing = i }, {
-                    if (fade.size > 2) { fade.removeAt(i); store.fade = fade.toList() }
-                }, 40)
+    val stripes = remember(fade.toList(), store.color) {
+        val pal = fade.map(::hexRgb)
+        EFFECTS.map { it to effectStripes(it.first, pal, hexRgb(store.color)) }
+    }
+    Column(Modifier.bleed(4.dp), Arrangement.spacedBy(8.dp)) {
+        stripes.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
+                row.forEach { (e, cols) ->
+                    StripeTile(e.first, cols, Modifier.weight(1f).fillMaxHeight(), e.second, run == e.first) { ui.startMode(e.first) }
+                }
             }
-            if (fade.size < 5) AddDot("Add fade colour") { fade.add(fade.last()); store.fade = fade.toList(); editing = fade.lastIndex }
         }
+    }
+
+    var editing by remember { mutableStateOf<Int?>(null) }
+    SectionHead("Fade colours")
+    Row(Modifier.fillMaxWidth().bleed(8.dp)) {
+        fade.forEachIndexed { i, col ->
+            Dot(hexColor(col), "Fade colour ${i + 1}. Tap to edit, long-press to remove", { editing = i }, {
+                if (fade.size > 2) { fade.removeAt(i); store.fade = fade.toList() }
+            })
+        }
+        if (fade.size < 5) AddDot("Add fade colour") { fade.add(fade.last()); store.fade = fade.toList(); editing = fade.lastIndex }
     }
 
     editing?.let { i ->

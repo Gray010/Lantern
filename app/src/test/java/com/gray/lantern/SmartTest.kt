@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class SmartTest {
     // 50 ms steps; level ramps from lo to hi over `s` seconds with a steady bass, returns the times a drop fired
@@ -39,21 +40,63 @@ class SmartTest {
         assertTrue(run(d, 13_000, 1, 0.9f, 0.9f, 0.6f).isEmpty())
     }
 
-    @Test fun autoPicksByMusicCharacter() {
-        assertEquals("Smooth flow", AutoPicker("Pulse").pick(70, 0.2f, 0.3f, 0.1f))
-        assertEquals("Beat flash", AutoPicker("Pulse").pick(140, 0.9f, 0.4f, 0.15f))
-        assertEquals("Pulse", AutoPicker("Spectrum").pick(110, 0.6f, 0.7f, 0.05f))
-        assertEquals("Spectrum", AutoPicker("Pulse").pick(100, 0.5f, 0.2f, 0.35f))
+    // 50 ms steps; a beat every 500 ms unless [beats] is false. Returns (time, style) at each change.
+    private fun play(dj: AutoDj, from: Long, ms: Long, beats: Boolean = true, rms: (Long) -> Float): List<Pair<Long, String>> {
+        val out = ArrayList<Pair<Long, String>>()
+        for (t in from until from + ms step 50) {
+            val n = dj.changes
+            dj.feed(t, rms(t - from), beats && t % 500 == 0L, false)
+            if (dj.changes != n) out.add(t to dj.style)
+        }
+        return out
     }
 
-    @Test fun autoSkipsBeatFlashWithoutBeats() = assertTrue(AutoPicker("Pulse").pick(0, 0.95f, 0.3f, 0.15f) != "Beat flash")
+    @Test fun sectionsFollowTheMusic() {
+        val dj = AutoDj(Random(1))
+        play(dj, 0, 12_000) { 0.3f }
+        assertEquals(Section.GROOVE, dj.section)
+        play(dj, 12_000, 3000) { 0.1f } // much quieter than the last 12 s
+        assertEquals(Section.CALM, dj.section)
+        assertTrue(dj.climb(15_000) == null)
+        val b = AutoDj(Random(1))
+        play(b, 0, 12_000) { 0.2f }
+        play(b, 12_000, 6000) { 0.2f + it / 6000f * 0.25f }
+        assertEquals(Section.BUILD, b.section)
+        assertTrue(b.climb(18_000)!! > b.climb(16_000)!!)
+        play(b, 18_000, 1500) { 0.9f } // jump
+        assertEquals(Section.PEAK, b.section)
+    }
 
-    @Test fun autoDoesNotFlapOnSmallDifferences() {
-        // Pulse is only slightly ahead of Beat flash here: whichever is current stays
-        val s = autoScores(118, 0.62f, 0.55f, 0.1f)
-        assertTrue(s.getValue("Pulse") - s.getValue("Beat flash") < 0.15f)
-        assertEquals("Beat flash", AutoPicker("Beat flash").pick(118, 0.62f, 0.55f, 0.1f))
-        assertEquals("Pulse", AutoPicker("Pulse").pick(118, 0.62f, 0.55f, 0.1f))
+    @Test fun silenceAndNoBeatsAreCalm() {
+        val dj = AutoDj(Random(2))
+        play(dj, 0, 8000, beats = false) { 0f }
+        assertEquals(Section.CALM, dj.section)
+        assertTrue(dj.style in SUITED.getValue(Section.CALM))
+    }
+
+    @Test fun autoNeverRepeatsTheLastTwoAndCapsAt28Seconds() {
+        for (beats in listOf(true, false)) {
+            val c = play(AutoDj(Random(3)), 0, 600_000, beats) { 0.3f }
+            assertTrue(c.size >= 21)
+            c.zipWithNext { a, b -> assertTrue("${b.first - a.first}", b.first - a.first <= 28_000) }
+            c.windowed(3).forEach { w -> assertEquals(3, w.map { it.second }.toSet().size) }
+        }
+    }
+
+    @Test fun autoChangesOnABeat() {
+        val c = play(AutoDj(Random(4)), 0, 120_000) { 0.3f }
+        assertTrue(c.all { it.first % 500 == 0L })
+    }
+
+    @Test fun dropCutsAtOnceToAPeakStyle() {
+        val dj = AutoDj(Random(5))
+        play(dj, 0, 6000) { 0.3f }
+        assertFalse(dj.cut)
+        val n = dj.changes
+        dj.feed(6010, 0.9f, false, true)
+        assertEquals(n + 1, dj.changes)
+        assertTrue(dj.cut)
+        assertTrue(dj.style in SUITED.getValue(Section.PEAK))
     }
 
     @Test fun hsvRoundTrip() {

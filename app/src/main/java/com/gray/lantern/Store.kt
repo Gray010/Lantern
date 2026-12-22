@@ -49,7 +49,7 @@ data class Scene(val name: String, val color: String, val bright: Int, val mode:
 
 class Store(private val p: SharedPreferences) {
     var color: String get() = p.getString("color", null) ?: "#ff8a3d"; set(v) = p.edit().putString("color", v).apply()
-    var bright: Int get() = p.getInt("bright", 60); set(v) = p.edit().putInt("bright", v).apply()
+    var bright: Int get() = p.getInt("bright", 80); set(v) = p.edit().putInt("bright", v).apply()
     var fx: Int get() = p.getInt("fx", 39); set(v) = p.edit().putInt("fx", v).apply()
     var fspeed: Int get() = p.getInt("fspeed", 50); set(v) = p.edit().putInt("fspeed", v).apply()
     var csens: Int get() = p.getInt("csens", 50); set(v) = p.edit().putInt("csens", v).apply()
@@ -75,6 +75,12 @@ class Store(private val p: SharedPreferences) {
     var notifControls: Boolean get() = p.getBoolean("notifControls", true); set(v) = p.edit().putBoolean("notifControls", v).apply()
     var tileAction: String get() = p.getString("tileAction", null)?.takeIf { it == "last" } ?: "power"; set(v) = p.edit().putString("tileAction", v).apply() // "power" or "last"
     var lastMode: String get() = p.getString("lastMode", null) ?: ""; set(v) = p.edit().putString("lastMode", v).apply() // last evening mode started, for the tile
+    // Run at start and after a restore. An updated install that never touched brightness keeps the old 60; new installs get 80.
+    fun migrate(updated: Boolean) {
+        if (!p.contains("bright")) bright = if (updated) 60 else 80
+        val (modes, sel) = unclash(syncModes, syncSel)
+        if (modes != syncModes) { syncModes = modes; syncSel = sel }
+    }
     fun exportAll() = encodeBackup(p.all)
     fun importAll(m: Map<String, Any>) = p.edit().apply {
         clear()

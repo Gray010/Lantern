@@ -24,6 +24,8 @@ class LanternApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        val info = packageManager.getPackageInfo(packageName, 0)
+        store.migrate(updated = info.lastUpdateTime != info.firstInstallTime)
         store.applyCmd(); ble.writeMode = store.writeMode
         if (store.autoSync) autoSync.enable(true)
     }
