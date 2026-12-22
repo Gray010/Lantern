@@ -73,6 +73,8 @@ To build it yourself, use JDK 17, Gradle 8.14.3 and the Android SDK with the NDK
 gradle testDebugUnitTest assembleRelease
 ```
 
+This gives an unsigned APK. To sign it, set `LANTERN_KEYSTORE` to a PKCS12 keystore with a key named `lantern`, and `LANTERN_KEY_PASSWORD` to its password. In a fork, add the repository secrets `LANTERN_KEY` (the keystore in base64) and `LANTERN_KEY_PASSWORD`; without them the workflow only builds and tests.
+
 The app is written in Kotlin with Jetpack Compose. The code is in [`app/src/main/java/com/gray/lantern`](app/src/main/java/com/gray/lantern), and the strip's commands are documented in [`docs/protocol.md`](docs/protocol.md).
 
 ## Credits

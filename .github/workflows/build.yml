@@ -7,6 +7,8 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      HAS_KEY: ${{ secrets.LANTERN_KEY != '' && secrets.LANTERN_KEY_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -16,8 +18,25 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
+      - name: Load the signing key
+        if: env.HAS_KEY == 'true'
+        run: |
+          printf %s "$KEY" | base64 -di > "$RUNNER_TEMP/lantern.p12"
+          echo "LANTERN_KEYSTORE=$RUNNER_TEMP/lantern.p12" >> "$GITHUB_ENV"
+        env:
+          KEY: ${{ secrets.LANTERN_KEY }}
       - run: gradle --no-daemon testDebugUnitTest assembleRelease
-      - run: cp app/build/outputs/apk/release/*.apk lantern.apk
-      - run: gh release create "build-${{ github.run_number }}" lantern.apk --target "${{ github.sha }}" --title "Lantern build ${{ github.run_number }}" --notes "Commit ${{ github.sha }}" --latest
+        env:
+          LANTERN_KEY_PASSWORD: ${{ secrets.LANTERN_KEY_PASSWORD }}
+      - name: No signing key, so no release
+        if: env.HAS_KEY != 'true'
+        run: echo "::warning::LANTERN_KEY and LANTERN_KEY_PASSWORD are not set. Tests ran, but no APK was released."
+      - if: env.HAS_KEY == 'true'
+        run: cp app/build/outputs/apk/release/*.apk lantern.apk
+      - name: Show which key signed it
+        if: env.HAS_KEY == 'true'
+        run: $(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner verify --print-certs lantern.apk
+      - if: env.HAS_KEY == 'true'
+        run: gh release create "build-${{ github.run_number }}" lantern.apk --target "${{ github.sha }}" --title "Lantern build ${{ github.run_number }}" --notes "Commit ${{ github.sha }}" --latest
         env:
           GH_TOKEN: ${{ github.token }}
