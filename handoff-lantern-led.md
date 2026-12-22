@@ -150,14 +150,14 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | v3–v3.2 (phone audio, sync builder, Auto mode, drop detection, glass UI, scenes, QS tile, notification controls, auto-start sync, album-art/photo palettes, screen colour, pixel probe) | merged | `91dd725` | device status not recorded in this handoff |
 | Optimisation pass + companion pairing/saved strip + Compose bump + Sunset removal | built and tests pass, merged to main, **untested on device/strip** | merge of `claude/stoic-keller-c4wlhy` | see Decisions; risks: pairing dialog lists all BLE devices; tile state can be wrong if a tile tap fails to connect |
 | Beat detection upgrade: TarsosDSP onsets + aubio tempo/BPM | written, **not built or run** (no SDK in container; C side compiled with host gcc, onset thresholds checked with a Java harness); CI must pass, then test on device | branch `claude/adoring-cannon-tadfwm` | check beats on real music, `AubioTempo` loads on the phone, APK size |
-| Brightness fix, 4 new styles, new Auto, redesign + symmetry pass | built by CI, **untested on the real phone and strip; UI never seen rendered** | branch `claude/focused-thompson-apqy6m` | not merged, no PR |
+| v4.0: brightness fix, 4 new styles, new Auto, redesign + symmetry pass, README | merged to main 2026-12-22 on Gray's request, **untested on the real phone and strip; UI never seen rendered** | merge of `claude/focused-thompson-apqy6m` | GitHub reported the repo as **public** on 2026-12-22 although the signing key is committed: Gray to decide (make private, or replace the key) |
 | `docs/protocol.md` | done | main | update with new findings |
 | Old web page `index.html` | retired | not in repo | mode maths ported to `Modes.kt`/`Runner.kt` |
 | Effect ID map | not started | — | use Tests tab explorer |
 | Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
-0. Gray installs the latest release APK built from `claude/focused-thompson-apqy6m` and checks: strip brightness in sync, the four new styles, Auto (changes, drop cut), and every screen's layout on the Samsung. Merge only when he says.
+0. Gray installs the v4.0 release APK and checks: strip brightness in sync, the four new styles, Auto (changes, drop cut), and every screen's layout on the Samsung.
 1. **Next action:** Gray installs the latest release APK and tests: evening modes with screen off (no freezing), pairing dialog + saved strip, connect on open, Bluetooth off/on auto-reconnect, idle disconnect + QS tile toggle, music/screen sync latency; collect bugs one at a time before any fix build.
 2. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
 3. Later: AGP 9 migration for Compose 2026.08+; app-specific baseline profile (needs device/emulator).
