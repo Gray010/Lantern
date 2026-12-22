@@ -44,7 +44,7 @@ fun HueSatDialog(title: String, initial: String, onDone: (String) -> Unit, onDis
         dismissButton = { TextButton(onClick = onDismiss) { T("Cancel", 14, Dim) } },
         title = { T(title, 18, head = true) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Box(Modifier.fillMaxWidth().height(32.dp).background(hexColor(hsvHex(h, s)), RoundedCornerShape(8.dp)))
                 T("Hue", 13, Dim)
                 GSlider(h, 0f..360f, "Hue") { h = it }
@@ -79,7 +79,7 @@ fun EffectsScreen(store: Store, runner: Runner, ui: Ui, openGlow: () -> Unit) {
         val pal = fade.map(::hexRgb)
         EFFECTS.map { it to effectStripes(it.first, pal, hexRgb(store.color)) }
     }
-    Column(Modifier.bleed(4.dp), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.bleed(4.dp), Arrangement.spacedBy(8.dp)) {
         stripes.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
                 row.forEach { (e, cols) ->

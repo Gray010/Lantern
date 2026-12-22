@@ -73,7 +73,7 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
     val pal = remember(runner.palette, runner.art) { (runner.art ?: runner.palette).map(::hexRgb) }
 
     Lamp(runner.light, runner.powered, openGlow, Modifier.heightIn(min = 320.dp)) {
-        Column(Modifier.align(Alignment.BottomStart).padding(top = 64.dp, bottom = 8.dp)) {
+        Column(Modifier.align(Alignment.BottomStart).padding(top = 64.dp)) {
             Title(if (runner.running == SCREEN) "Screen colour" else if (runner.running == MIC) nowName(runner, store) else sel.name)
             T(
                 when {
@@ -138,7 +138,7 @@ private fun StylesPage(store: Store, runner: Runner, go: (String) -> Unit, back:
     val pal = remember(runner.palette, runner.art) { (runner.art ?: runner.palette).map(::hexRgb) }
     PageHead("Styles", back) { Pill("New style", false, { go("edit:") }) }
     val stripes = remember(pal, custom) { pickableModes(custom).map { it to styleStripes(it, pal) } }
-    Column(Modifier.bleed(4.dp), Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.bleed(4.dp), Arrangement.spacedBy(8.dp)) {
         stripes.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
                 row.forEach { (m, cols) ->

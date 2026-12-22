@@ -85,7 +85,7 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, openGlow: () -> U
             }
             val haptic = LocalHapticFeedback.current
             if (live) Box(
-                Modifier.size(60.dp).press({
+                Modifier.size(56.dp).press({
                     haptic.performHapticFeedback(if (runner.powered) HapticFeedbackType.ToggleOff else HapticFeedbackType.ToggleOn)
                     runner.setPower(!runner.powered)
                 })
@@ -106,19 +106,20 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, openGlow: () -> U
 
     SectionHead("Presets", "Save current") { presets.add("Saved" to hex); store.presets = presets.toList() }
     presets.toList().withIndex().chunked(5).forEach { row ->
-        Row(Modifier.fillMaxWidth().bleed(4.dp), Arrangement.spacedBy(4.dp)) {
+        // equal columns spread edge to edge; the ring of a selected one sits on the margin
+        Row(Modifier.fillMaxWidth().bleed(4.dp), Arrangement.SpaceBetween) {
             row.forEach { (i, p) ->
                 val (name, col) = p
                 val on = col.equals(hex, true)
                 Column(
-                    Modifier.weight(1f).press({ apply(col) }, { presets.removeAt(i); store.presets = presets.toList() }).semantics { selected = on },
+                    Modifier.width(64.dp).press({ apply(col) }, { presets.removeAt(i); store.presets = presets.toList() }).semantics { selected = on },
                     Arrangement.spacedBy(4.dp), Alignment.CenterHorizontally,
                 ) {
                     Box(Modifier.size(56.dp).border(2.dp, if (on) Frost else Color.Transparent, CircleShape).padding(4.dp).background(hexColor(col), CircleShape))
                     T(name, 12, if (on) Frost else Dim, bold = on, align = TextAlign.Center)
                 }
             }
-            repeat(5 - row.size) { Spacer(Modifier.weight(1f)) }
+            repeat(5 - row.size) { Spacer(Modifier.width(64.dp)) }
         }
     }
 

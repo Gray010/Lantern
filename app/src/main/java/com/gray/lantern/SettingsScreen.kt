@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +40,7 @@ private fun SetRow(title: String, sub: String, on: Boolean, onChange: (Boolean) 
 
 @Composable
 private fun LinkRow(title: String, sub: String, onClick: () -> Unit) =
-    SetLine(title, sub, Modifier.press(onClick)) { Ico("M9 5l7 7-7 7", 18.dp, Dim) }
+    SetLine(title, sub, Modifier.press(onClick)) { Box(Modifier.offset(x = 6.dp)) { Ico("M9 5l7 7-7 7", 18.dp, Dim) } } // flush with the switches
 
 private val SUBPAGES = mapOf(
     "strip" to "Strip and connection", "order" to "Colour order", "startup" to "Startup",

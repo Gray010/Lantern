@@ -78,7 +78,7 @@ private fun ColourLab(ble: Ble) {
     @Composable
     fun PinRow(label: String, f1: Int, f7: Int) {
         T(label, 13)
-        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
             listOf("Slot R" to 0xFF0000, "Slot G" to 0x00FF00, "Slot B" to 0x0000FF).forEach { (name, rgb) ->
                 Pill(name, true, { lab(f1, f7, name, rgb shr 16 and 0xFF, rgb shr 8 and 0xFF, rgb and 0xFF, raw = true) }, Modifier.weight(1f))
             }
@@ -97,9 +97,9 @@ private fun ColourLab(ble: Ble) {
     PinRow("Magic Lantern 07/10", 0x07, 0x10)
     Cap("STEP 2 · FORMAT")
     T("Byte 1", 12, Dim)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0x00, 0x07).forEach { Hex(it, b1) { v -> b1 = v } } }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0x00, 0x07).forEach { Hex(it, b1) { v -> b1 = v } } }
     T("Byte 7", 12, Dim)
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) { listOf(0x00, 0x10, 0x20).forEach { Hex(it, b7) { v -> b7 = v } } }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { listOf(0x00, 0x10, 0x20).forEach { Hex(it, b7) { v -> b7 = v } } }
     T("Format: %02X/%02X".format(b1, b7), 13, bold = true)
     Cap("STEP 3 · MIXES")
     LAB_MIXES.chunked(4).forEach { row ->
@@ -107,7 +107,7 @@ private fun ColourLab(ble: Ble) {
             row.forEach { (name, rgb) ->
                 val r = rgb shr 16 and 0xFF; val g = rgb shr 8 and 0xFF; val b = rgb and 0xFF
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Dot(Color(r, g, b), name, { lab(b1, b7, name, r, g, b) }, size = 36)
+                    Dot(Color(r, g, b), name, { lab(b1, b7, name, r, g, b) })
                     T(name, 11, Dim)
                 }
             }
@@ -193,7 +193,7 @@ private fun ControllerMic(ble: Ble, store: Store) {
         Pill("On", true, { ble.send("m", Cmd.mic(true)) })
         Pill("Off", false, { ble.send("m", Cmd.mic(false)) })
     }
-    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) {
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         listOf("Energic", "Rhythm", "Spectrum", "Rolling").let { it + it }.forEachIndexed { i, n ->
             Pill("$n ${i / 4 + 1}", false, { ble.send("mf", Cmd.micFx(0x80 + i)) })
         }
@@ -213,7 +213,7 @@ private fun RawHex(ble: Ble) {
         "Mic effect 0x80" to Cmd.micFx(0x80), "Mic sensitivity 50" to Cmd.sens(50),
     )
     T("Tap to fill (does not send):", 12, Dim)
-    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(6.dp)) { known.forEach { (n, b) -> Pill(n, false, { raw = Cmd.hex(b) }) } }
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { known.forEach { (n, b) -> Pill(n, false, { raw = Cmd.hex(b) }) } }
     OutlinedTextField(
         raw, { raw = it }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(24.dp),
         label = { T("7E 00 ... EF", 12, Dim) }, textStyle = TextStyle(color = Frost, fontFamily = MonoFont),
@@ -339,14 +339,14 @@ fun LabScreen(ble: Ble, store: Store, runner: Runner) {
             val on = open == e.id
             Row(
                 Modifier.fillMaxWidth().defaultMinSize(minHeight = 56.dp).press({ open = if (on) null else e.id })
-                    .semantics { contentDescription = "${e.name}. ${if (on) "Expanded" else "Collapsed"}" }.padding(14.dp, 11.dp),
+                    .semantics { contentDescription = "${e.name}. ${if (on) "Expanded" else "Collapsed"}" }.padding(16.dp, 12.dp),
                 Arrangement.spacedBy(12.dp), Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(34.dp).shadow(10.dp, RoundedCornerShape(11.dp), ambientColor = e.glow, spotColor = e.glow).background(e.brush, RoundedCornerShape(11.dp)))
                 Column(Modifier.weight(1f)) { T(e.name, 15); T(e.sub, 12, Dim) }
                 T(if (on) "⌄" else "›", 18, Dim)
             }
-            if (on) Column(Modifier.fillMaxWidth().padding(14.dp, 0.dp, 14.dp, 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (on) Column(Modifier.fillMaxWidth().padding(16.dp, 0.dp, 16.dp, 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 when (e.id) {
                     "colour" -> ColourLab(ble)
                     "info" -> Info(ble)

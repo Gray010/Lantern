@@ -158,7 +158,7 @@ fun Modifier.press(onClick: () -> Unit, onLong: (() -> Unit)? = null, enabled: B
 
 @Composable
 fun Glass(modifier: Modifier = Modifier, edge: Color = Edge, glow: Color? = null, content: @Composable ColumnScope.() -> Unit) =
-    Column(modifier.fillMaxWidth().glass(edge = edge, glow = glow).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp), content = content)
+    Column(modifier.fillMaxWidth().glass(edge = edge, glow = glow).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp), content = content)
 
 // Stroke icon from SVG path data on a 24 x 24 grid (the mocks' icons).
 @Composable
@@ -180,7 +180,7 @@ fun Pill(
     Box(modifier.defaultMinSize(minHeight = 48.dp).alpha(if (enabled) 1f else 0.4f).press(onClick, onLong, enabled).padding(vertical = 6.dp), Alignment.Center, propagateMinConstraints = true) {
         Row(
             Modifier.defaultMinSize(minHeight = 36.dp).background(bg, shape)
-                .border(1.dp, line, shape).padding(horizontal = 14.dp, vertical = 6.dp),
+                .border(1.dp, line, shape).padding(horizontal = 16.dp, vertical = 8.dp),
             Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
         ) {
             if (lead != null) Box(Modifier.size(20.dp).shadow(8.dp, CircleShape, ambientColor = lead, spotColor = lead).background(lead, CircleShape))
@@ -214,7 +214,7 @@ fun Toggle(on: Boolean, desc: String, enabled: Boolean = true, onChange: (Boolea
             .toggleable(on, enabled = enabled, role = Role.Switch) {
                 haptic.performHapticFeedback(if (it) HapticFeedbackType.ToggleOn else HapticFeedbackType.ToggleOff); onChange(it)
             }.semantics { contentDescription = desc },
-        Alignment.Center,
+        Alignment.CenterEnd, // the switch ends on the margin
     ) {
         Box(
             Modifier.size(48.dp, 28.dp).background(Frost.copy(alpha = 0.18f), RoundedCornerShape(14.dp)),
@@ -266,11 +266,11 @@ val TABS = listOf(
 // Floating pill bar.
 @Composable
 fun NavBar(tab: Int, tabs: List<Int>, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().height(72.dp).glass(36, Frost.copy(alpha = 0.08f), fill = Color(0xFF161A1E)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(modifier.fillMaxWidth().height(72.dp).glass(36, Frost.copy(alpha = 0.08f), fill = Color(0xFF161A1E)).padding(8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         tabs.forEach { i ->
             val (label, icon) = TABS[i]
             val on = i == tab
-            val shape = RoundedCornerShape(30.dp)
+            val shape = RoundedCornerShape(28.dp)
             val sel by animateFloatAsState(if (on) 1f else 0f, motion())
             val tint by animateColorAsState(if (on) Frost else Dim, motion())
             Column(

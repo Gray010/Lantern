@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,7 +56,8 @@ fun Title(s: String) = T(s, 47, head = true)
 @Composable
 fun PageHead(title: String, onBack: (() -> Unit)? = null, action: @Composable () -> Unit = {}) =
     Row(Modifier.fillMaxWidth().heightIn(min = 48.dp), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
-        if (onBack != null) Box(Modifier.size(48.dp).press(onBack), Alignment.CenterStart) { Ico("M15 5l-7 7 7 7", desc = "Back") }
+        // the chevron's own inset is taken off, so it sits on the margin
+        if (onBack != null) Box(Modifier.size(48.dp).press(onBack), Alignment.CenterStart) { Box(Modifier.offset(x = (-7).dp)) { Ico("M15 5l-7 7 7 7", desc = "Back") } }
         T(title, 28, head = true, modifier = Modifier.weight(1f))
         action()
     }
@@ -114,8 +116,9 @@ fun StripeTile(
             .semantics { selected = on }.padding(4.dp),
     ) {
         Stripes(cols, Modifier.fillMaxWidth().height(25.dp).clip(RoundedCornerShape(11.dp)))
-        T(label, 13, bold = on, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp))
-        if (sub != null) T(sub, 12, Dim, modifier = Modifier.padding(horizontal = 4.dp))
+        // 8 dp between preview and text, and the same under the text (4 here + 4 of tile padding)
+        T(label, 13, bold = on, modifier = Modifier.padding(start = 4.dp, end = 4.dp, top = 8.dp, bottom = if (sub == null) 4.dp else 0.dp))
+        if (sub != null) T(sub, 12, Dim, modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 4.dp))
     }
 }
 
