@@ -54,6 +54,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     var art by mutableStateOf<List<String>?>(null); private set // palette from the current track's cover, overrides [palette]
     private var palRgb = palette.map(::rgbOf)
     var autoName by mutableStateOf(""); private set // preset Auto is using right now
+    var autoSection by mutableStateOf(Section.GROOVE); private set
+    var light by mutableIntStateOf(packRgb(rgbOf(store.color))); private set // colour last sent, for the on-screen glow
     var autoStarted = false // sync was started by AutoSync (it may also stop it)
     var phoneSource = false; private set
     private var pendingPower: Boolean? = null // tile asked for on/off before the strip was connected
@@ -87,6 +89,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         val k = r shl 16 or (g shl 8) or b
         if (k == last) return
         last = k
+        light = k
         ble.send("c", Cmd.color(r, g, b))
     }
 
@@ -138,8 +141,14 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     fun sendSaved() {
         last = -1
         val c = rgbOf(store.color)
+        light = packRgb(c)
         ble.send("c", Cmd.color(c[0].toInt(), c[1].toInt(), c[2].toInt()))
         ble.send("b", Cmd.bright(store.bright))
+    }
+
+    // A static colour picked by the user: ends whatever is running.
+    fun showColor(hex: String) {
+        stop(); light = packRgb(rgbOf(hex)); ble.send("c", colorCmd(hex))
     }
 
     // Called by the service once it is foreground; null if the token was refused.
@@ -224,11 +233,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             val tempo = AubioTempo.create(rate) // null if the native library is missing
             val an = Analyzer(rate, tempo); val st = SyncState(); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
             val gap = 1000L / store.syncRate // read once per start
-            var beat = false; var lastSend = 0L
+            var beat = false; var kick = false; var snare = false; var hat = false; var lastSend = 0L
             val dd = DropDetector(); var burstUntil = 0L
-            val picker = AutoPicker(); var chosen = PRESETS.first { it.name == picker.current }
-            var autoAt = SystemClock.elapsedRealtime() + 8000
-            var sumL = 0f; var sumB = 0f; var sumM = 0f; var sumT = 0f; var cnt = 0
+            val dj = AutoDj(); val engine = SyncEngine()
             var posted = -1
             rec.startRecording()
             try {
@@ -240,27 +247,25 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val a = an.feed(buf, n, now)
                     beat = beat || a.beat
                     if (a.beat) lt.beat(now)
-                    if (store.drops && dd.feed(now, a.level, a.bass)) burstUntil = now + 250 // short white burst on the drop
+                    kick = kick || a.kick; snare = snare || a.snare; hat = hat || a.hat
+                    val drop = dd.feed(now, a.level, a.bass)
+                    if (drop && store.drops) burstUntil = now + 600 // white burst on the drop
                     val auto = syncMode.name == AUTO.name
-                    if (auto) {
-                        sumL += a.level; sumB += a.bass; sumM += a.mid; sumT += a.treble; cnt++
-                        if (now >= autoAt) {
-                            val bpm = an.bpm().roundToInt().takeIf { it > 0 } ?: lt.bpm() // aubio when locked on, else the median beat gap
-                            val tot = (sumB + sumM + sumT).coerceAtLeast(1e-6f)
-                            chosen = PRESETS.first { it.name == picker.pick(bpm, sumL / cnt, sumB / tot, sumT / tot) }
-                            autoAt = now + 8000; sumL = 0f; sumB = 0f; sumM = 0f; sumT = 0f; cnt = 0
-                        }
-                    }
+                    if (auto) dj.feed(now, a.rms, a.beat, drop)
                     if (now - lastSend < gap) continue
                     val dt = (now - lastSend).coerceAtMost(100); lastSend = now
                     val trim = trimOf(store.psens)
-                    val frame = syncFrame(if (auto) chosen else syncMode, st, a.copy(beat = beat), palRgb, dt, trim)
+                    val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
+                    var input = a.copy(beat = beat, kick = kick, snare = snare, hat = hat, bpm = bpm)
+                    if (auto) dj.climb(now)?.let { input = input.copy(level = 0.8f * it + 0.2f * a.level) }
+                    val mode = if (auto) PRESETS.first { it.name == dj.style } else syncMode
+                    val frame = engine.frame(mode, input, palRgb, if (auto) dj.changes else 0, dt, trim, cut = !auto || dj.cut)
                     val c = if (now < burstUntil) WHITE else frame
-                    beat = false
-                    val k = packRgb(c); val nm = if (auto) chosen.name else ""
+                    beat = false; kick = false; snare = false; hat = false
+                    val k = packRgb(c); val nm = if (auto) dj.style else ""; val sec = dj.section
                     val ls = lt.frame(now, a, k, (a.level * trim).coerceIn(0f, 1f), st.quiet, an.gain.peak)
                     // hop to main only on change; the running check drops a post that lands after stop() restored the saved colour
-                    if (k != posted || ls != null || nm != autoName) { posted = k; main.post { if (running == MIC) { push(c); autoName = nm; if (ls != null) live = ls } } }
+                    if (k != posted || ls != null || nm != autoName || sec != autoSection) { posted = k; main.post { if (running == MIC) { push(c); autoName = nm; autoSection = sec; if (ls != null) live = ls } } }
                 }
             } finally {
                 rec.stop(); rec.release(); tempo?.close()

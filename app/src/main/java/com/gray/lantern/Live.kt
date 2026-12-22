@@ -56,8 +56,12 @@ class LiveTracker(private val src: String) {
     }
 }
 
-// Synthetic 120 BPM source for the mode preview: a kick every 500 ms; beat is true on the step that crosses a kick.
+// Synthetic 120 BPM source for the mode preview: a beat every 500 ms (kick and snare alternate); beat is true on the step that crosses a kick.
 fun fakeAudio(ms: Long, prev: Long): Audio {
     val k = exp(-(ms % 500) / 150f)
-    return Audio(0.2f + 0.3f * k, 0.1f + 0.8f * k, 0.4f, 0.2f + 0.2f * (1 - k), ms / 500 != prev / 500, 0.35f + 0.65f * k)
+    fun every(period: Long, offset: Long) = (ms + offset) / period != (prev + offset) / period
+    return Audio(
+        0.2f + 0.3f * k, 0.1f + 0.8f * k, 0.4f, 0.2f + 0.2f * (1 - k), every(500, 0), 0.35f + 0.65f * k,
+        kick = every(1000, 0), snare = every(1000, 500), hat = every(750, 250), bpm = 120f,
+    )
 }

@@ -3,6 +3,12 @@
 package com.gray.lantern
 
 import android.os.SystemClock
+import kotlin.math.sqrt
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.Canvas
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -277,13 +283,57 @@ private val EXPS = listOf(
 )
 
 @Composable
-fun LabScreen(ble: Ble, store: Store) {
+private fun Meter(name: String, frac: Float, value: String, color: Color) {
+    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp), Alignment.CenterVertically) {
+        T(name, 12, Dim, modifier = Modifier.weight(1f))
+        Box(Modifier.weight(3f).height(8.dp).background(Frost.copy(alpha = 0.1f), RoundedCornerShape(4.dp))) {
+            Box(Modifier.fillMaxWidth(frac.coerceIn(0f, 1f)).height(8.dp).background(color, RoundedCornerShape(4.dp)))
+        }
+        T(value, 12, mono = true, align = TextAlign.End, modifier = Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun Stat(k: String, v: String, modifier: Modifier) {
+    Column(modifier.background(Frost.copy(alpha = 0.05f), RoundedCornerShape(12.dp)).border(1.dp, Frost.copy(alpha = 0.1f), RoundedCornerShape(12.dp)).padding(8.dp)) {
+        T(k, 10, Dim, maxLines = 1)
+        T(v, 13, mono = true, maxLines = 1)
+    }
+}
+
+// Live numbers from music and screen sync.
+@Composable
+private fun MusicStats(ble: Ble, runner: Runner) {
+    val live = runner.live
+    val stats = ble.stats
+    Glass {
+        Cap("MUSIC STATS")
+        T("Sending #%06X · level %d%% · strip %d%% · %d BPM%s".format(runner.light, (live.level * 100).toInt(), runner.bright, live.bpm, if (live.beat) " ●" else ""), 12, mono = true)
+        Canvas(Modifier.fillMaxWidth().height(16.dp).clip(RoundedCornerShape(8.dp)).border(1.dp, Edge, RoundedCornerShape(8.dp))) {
+            val w = size.width / 40
+            val h = live.history
+            for (i in 0 until 40) drawRect(if (i < 40 - h.size) Color(0xFF050310) else Color(h[i - (40 - h.size)] or (0xFF shl 24)), Offset(i * w, 0f), Size(w + 1f, size.height))
+        }
+        Meter("Volume", (live.dbfs + 60f) / 60f, "%.0f dB".format(live.dbfs), Frost)
+        Meter("Bass", sqrt(live.bass), "%.2f".format(live.bass), Magenta)
+        Meter("Mid", sqrt(live.mid), "%.2f".format(live.mid), Indigo)
+        Meter("Treble", sqrt(live.treble), "%.2f".format(live.treble), Cyan)
+        listOf(
+            listOf("Auto-gain" to "×%.1f".format(live.gain), "Peak" to "%.2f".format(live.peak), "Silence" to "%.1f s".format(live.silence)),
+            listOf("Source" to live.src.ifEmpty { "—" }, "Frames" to "${live.fps}/s", "Beats" to "${live.beats}"),
+            listOf("Sends" to "${stats.perSec}/s", "Written" to "${stats.written}", "Failed" to "${stats.failed}"),
+            listOf("BLE delay" to "${stats.delayMs} ms", "RSSI" to if (stats.rssi == 0) "—" else "${stats.rssi}", "Reconnects" to "${stats.reconnects}"),
+        ).forEach { r -> Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) { r.forEach { (k, v) -> Stat(k, v, Modifier.weight(1f)) } } }
+        T("Last write: ${stats.lastHex.chunked(2).joinToString(" ").ifEmpty { "—" }}", 11, Dim, mono = true)
+    }
+}
+
+@Composable
+fun LabScreen(ble: Ble, store: Store, runner: Runner) {
     val clipboard = LocalClipboardManager.current
     var open by remember { mutableStateOf<String?>(null) }
-    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        T("Lab", 28, head = true)
-        T("Experiments. Run one, then copy the log to Claude.", 13, Dim)
-    }
+    PageHead("Lab")
+    T("Experiments. Run one, then copy the log to Claude.", 13, Dim)
     Column(Modifier.fillMaxWidth().glass().animateContentSize(motion()).padding(vertical = 4.dp)) {
         EXPS.forEach { e ->
             val on = open == e.id
@@ -310,6 +360,7 @@ fun LabScreen(ble: Ble, store: Store) {
             }
         }
     }
+    MusicStats(ble, runner)
     Glass {
         Row(Modifier.fillMaxWidth(), Arrangement.SpaceBetween, Alignment.CenterVertically) {
             Cap("LOG")

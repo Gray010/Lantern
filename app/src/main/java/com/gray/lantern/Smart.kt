@@ -3,8 +3,9 @@ package com.gray.lantern
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.random.Random
 
-// Pure logic for drop detection, the Auto mode picker and colour extraction (no Android imports so SmartTest can run on the JVM).
+// Pure logic for drop detection, the Auto mode and colour extraction (no Android imports so SmartTest can run on the JVM).
 
 // A drop = energy has been rising for 4-8 s, then the bass jumps. Works on 250 ms windows of the auto-gained level and the bass band.
 class DropDetector {
@@ -40,26 +41,78 @@ class DropDetector {
     private companion object { const val COOLDOWN = 15_000L }
 }
 
-private fun clamp01(v: Float) = v.coerceIn(0f, 1f)
+enum class Section(val label: String) { CALM("calm part"), GROOVE("groove"), BUILD("build-up"), PEAK("peak") }
 
-// How well each preset suits the music: bpm (0 = unknown), energy 0..1, bass and treble as shares of the three bands.
-fun autoScores(bpm: Int, energy: Float, bass: Float, treble: Float): Map<String, Float> {
-    val b = if (bpm == 0) 100 else bpm
-    return mapOf(
-        "Smooth flow" to 0.6f * (1 - energy) + 0.4f * clamp01((110 - b) / 40f), // calm and slow
-        "Beat flash" to if (bpm == 0) 0f else 0.5f * clamp01((b - 100) / 40f) + 0.5f * energy, // fast and punchy; never without detected beats
-        "Pulse" to 0.6f * bass + 0.4f * (1 - clamp01(abs(b - 110) / 30f)), // bass-heavy, mid tempo
-        "Spectrum" to 0.7f * clamp01(treble * 2.5f) + 0.3f * (1 - bass), // bright, wide
-    )
-}
+val SUITED = mapOf(
+    Section.CALM to listOf("Ember", "Smooth flow", "Tempo wash"),
+    Section.GROOVE to listOf("Pulse", "Kick & snare", "Spectrum"),
+    Section.BUILD to listOf("Sparkle", "Tempo wash"),
+    Section.PEAK to listOf("Beat flash", "Kick & snare", "Pulse"),
+)
 
-// Switches only when another preset beats the current one by a clear margin, so Auto does not flap.
-class AutoPicker(var current: String = "Pulse") {
-    fun pick(bpm: Int, energy: Float, bass: Float, treble: Float): String {
-        val s = autoScores(bpm, energy, bass, treble)
-        val best = s.maxBy { it.value }
-        if (best.key != current && best.value > (s[current] ?: 0f) + 0.15f) current = best.key
-        return current
+// The Auto mode: compares the last ~2 s of loudness with the last ~12 s and picks a suited preset.
+class AutoDj(private val rnd: Random = Random.Default) {
+    var style = "Pulse"; private set
+    var section = Section.GROOVE; private set
+    var changes = 0; private set
+    var cut = false; private set // the last change was a drop: no crossfade
+    private val loud = ArrayDeque<Pair<Long, Float>>() // (time, rms), 12 s
+    private val beats = ArrayDeque<Long>() // last 4 s
+    private var start = -1L
+    private var since = 0L
+    private var candidate = Section.GROOVE
+    private var candidateAt = 0L
+    private var buildAt = 0L
+    private var peakRef = 0f
+    private var recent = listOf<String>()
+
+    fun feed(now: Long, rms: Float, beat: Boolean, drop: Boolean) {
+        if (start < 0) start = now
+        loud.addLast(now to rms)
+        while (loud.first().first < now - 12_000) loud.removeFirst()
+        if (beat) beats.addLast(now)
+        while (beats.isNotEmpty() && beats.first() < now - 4000) beats.removeFirst()
+        if (drop) {
+            section = Section.PEAK; candidate = Section.PEAK; candidateAt = now; peakRef = 0f
+            change(now, true)
+            return
+        }
+        val seen = classify(now)
+        if (seen != candidate) { candidate = seen; candidateAt = now }
+        if (seen != section && now - candidateAt >= 750) { section = seen; if (seen == Section.BUILD) buildAt = now }
+        // 27 s leaves 1 s to find a beat, so no style lasts over 28 s
+        val due = changes == 0 || now - since >= 27_000 || (style !in SUITED.getValue(section) && now - since >= 4000)
+        if (due && (beat || now - (beats.lastOrNull() ?: start) >= 1000)) change(now, false)
+    }
+
+    // 0..1 through a build-up (about 8 s), null outside one.
+    fun climb(now: Long) = if (section == Section.BUILD) ((now - buildAt) / 8000f).coerceIn(0f, 1f) else null
+
+    private fun classify(now: Long): Section {
+        if (now - start < 2000) return Section.GROOVE
+        fun mean(from: Int, to: Int): Float? {
+            var s = 0f; var n = 0
+            for ((t, v) in loud) if (t > now - to && t <= now - from) { s += v; n++ }
+            return if (n == 0) null else s / n
+        }
+        val short = mean(0, 2000) ?: return Section.GROOVE
+        val long = mean(0, 12_000) ?: return Section.GROOVE
+        val before = mean(2000, 4000)
+        val earlier = mean(4000, 6000)
+        if (short < 0.65f * long || beats.isEmpty()) return Section.CALM
+        val jump = before != null && short > before * 1.4f
+        if (before != null && earlier != null && !jump && short > before * 1.06f && before > earlier * 1.06f) return Section.BUILD
+        if (jump && short > long * 1.15f) { peakRef = short; return Section.PEAK }
+        if (section == Section.PEAK && short >= peakRef * 0.9f) return Section.PEAK
+        return Section.GROOVE
+    }
+
+    private fun change(now: Long, drop: Boolean) {
+        var pool = SUITED.getValue(section) - recent.toSet()
+        if (pool.isEmpty()) pool = PRESETS.map { it.name } - recent.toSet()
+        style = pool[rnd.nextInt(pool.size)]
+        recent = (recent + style).takeLast(2)
+        since = now; changes++; cut = drop
     }
 }
 

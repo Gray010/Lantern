@@ -16,6 +16,9 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.Composable
+import androidx.activity.compose.BackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
@@ -40,13 +43,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+
+// The accent follows the light; reading it here keeps colour frames from recomposing the whole app.
+@Composable
+private fun Accent(runner: Runner, content: @Composable () -> Unit) =
+    CompositionLocalProvider(LocalAccent provides accentOf(runner.light), content = content)
 
 // What the screens can ask the activity to do (permissions and consent dialogs live here).
 class Ui(
@@ -117,6 +124,7 @@ class MainActivity : ComponentActivity() {
         }.getOrNull()
         if (m == null) { ble.note("Not a Lantern backup"); return@registerForActivityResult }
         app.store.importAll(m)
+        app.store.migrate(updated = false)
         app.store.applyCmd(); ble.writeMode = app.store.writeMode; app.autoSync.enable(app.store.autoSync)
         runner.reload(); showLab = app.store.showLab; gen++
         ble.note("Restored backup")
@@ -194,27 +202,42 @@ class MainActivity : ComponentActivity() {
                         surface = Raised, onSurface = Frost, outline = Edge,
                     ),
                 ) {
-                    var tab by remember { mutableIntStateOf(store.startTab.takeIf { it != 3 || showLab } ?: 0) }
-                    Backdrop {
-                        // cross-fade between tabs; motion() snaps when animations are off. gen re-reads the store after a restore
-                        key(gen) { Crossfade(tab, label = "tab", animationSpec = motion()) { t ->
-                            Column(
-                                Modifier.fillMaxSize().statusBarsPadding().verticalScroll(rememberScrollState()).navigationBarsPadding()
-                                    .padding(16.dp, 18.dp, 16.dp, 100.dp),
-                                verticalArrangement = Arrangement.spacedBy(14.dp),
-                            ) {
-                                when (t) {
-                                    0 -> HomeScreen(ble, store, runner, ui)
-                                    1 -> EffectsScreen(store, runner, ui)
-                                    2 -> MusicScreen(ble, store, runner, ui)
-                                    3 -> LabScreen(ble, store)
-                                    else -> SettingsScreen(ble, store, runner, ui)
+                    var tab by rememberSaveable { mutableIntStateOf(store.startTab.takeIf { it != 3 || showLab } ?: 0) }
+                    var page by rememberSaveable { mutableStateOf("") } // sub-page of Music or Settings
+                    var glow by rememberSaveable { mutableStateOf(false) }
+                    val go = { p: String -> page = p }
+                    val back = { page = if (page.startsWith("edit:")) "styles" else "" }
+                    val openGlow = { glow = true }
+                    BackHandler(page.isNotEmpty()) { back() }
+                    BackHandler(glow) { glow = false }
+                    Accent(runner) {
+                        Backdrop {
+                            // cross-fade between pages; motion() snaps when animations are off. gen re-reads the store after a restore
+                            key(gen) { Crossfade(tab to page, label = "tab", animationSpec = motion()) { (t, p) ->
+                                // the glow screens run up under the status bar, the others start below it
+                                val lamp = p.isEmpty() && t <= 2
+                                Column(
+                                    Modifier.fillMaxSize().then(if (lamp) Modifier else Modifier.statusBarsPadding())
+                                        .verticalScroll(rememberScrollState()).then(if (lamp) Modifier.statusBarsPadding() else Modifier)
+                                        .navigationBarsPadding().padding(MARGIN, if (lamp) 0.dp else 16.dp, MARGIN, 112.dp),
+                                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                                ) {
+                                    when (t) {
+                                        0 -> HomeScreen(ble, store, runner, ui, openGlow)
+                                        1 -> EffectsScreen(store, runner, ui, openGlow)
+                                        2 -> MusicScreen(store, runner, ui, p, go, back, openGlow)
+                                        3 -> LabScreen(ble, store, runner)
+                                        else -> SettingsScreen(ble, store, runner, ui, p, go, back)
+                                    }
                                 }
-                            }
-                        } }
-                        // scroll-edge fade: content dissolves under the floating bar instead of colliding with it
-                        Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Void.copy(alpha = 0.9f)))).navigationBarsPadding().height(96.dp))
-                        NavBar(tab, (0..4).filter { it != 3 || showLab }, { tab = it }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(16.dp, 0.dp, 16.dp, 12.dp))
+                            } }
+                            // keeps the status bar readable over scrolled content
+                            Box(Modifier.fillMaxWidth().background(Void.copy(alpha = 0.4f)).statusBarsPadding())
+                            // scroll-edge fade: content dissolves under the floating bar instead of colliding with it
+                            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth().background(Brush.verticalGradient(listOf(Color.Transparent, Void.copy(alpha = 0.9f)))).navigationBarsPadding().height(96.dp))
+                            NavBar(tab, (0..4).filter { it != 3 || showLab }, { tab = it; page = "" }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(MARGIN, 0.dp, MARGIN, 12.dp))
+                            if (glow) GlowScreen(runner, store) { glow = false }
+                        }
                     }
                 }
             }

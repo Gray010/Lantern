@@ -37,6 +37,8 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -108,6 +110,16 @@ fun T(
 fun Cap(s: String, modifier: Modifier = Modifier) =
     Text(s, modifier, Dim, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 0.7.sp, fontFamily = Inter)
 
+// The live light colour, used as the accent.
+val LocalAccent = compositionLocalOf { Frost }
+
+// Full-strength version of a sent colour, so a dim light still reads; black falls back to the text colour.
+fun accentOf(rgb: Int): Color {
+    val r = rgb shr 16 and 255; val g = rgb shr 8 and 255; val b = rgb and 255
+    val top = maxOf(r, g, b)
+    return if (top == 0) Frost else Color(r * 255 / top, g * 255 / top, b * 255 / top)
+}
+
 // Animator scale 0 ("remove animations") turns every spring into a snap.
 val LocalReduced = staticCompositionLocalOf { false }
 
@@ -160,16 +172,16 @@ fun Ico(path: String, size: Dp = 22.dp, tint: Color = Frost, desc: String? = nul
 @Composable
 fun Pill(
     label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
-    accent: Color = Cyan, enabled: Boolean = true, lead: Color? = null, onLong: (() -> Unit)? = null,
+    accent: Color = LocalAccent.current, enabled: Boolean = true, lead: Color? = null, onLong: (() -> Unit)? = null,
 ) {
     val shape = RoundedCornerShape(50)
     val bg by animateColorAsState(if (on) accent.copy(alpha = 0.18f) else Fill, motion())
     val line by animateColorAsState(if (on) accent else Edge, motion())
-    Box(modifier.defaultMinSize(minHeight = 48.dp).alpha(if (enabled) 1f else 0.4f).press(onClick, onLong, enabled).padding(vertical = 6.dp), Alignment.Center) {
+    Box(modifier.defaultMinSize(minHeight = 48.dp).alpha(if (enabled) 1f else 0.4f).press(onClick, onLong, enabled).padding(vertical = 6.dp), Alignment.Center, propagateMinConstraints = true) {
         Row(
             Modifier.defaultMinSize(minHeight = 36.dp).background(bg, shape)
                 .border(1.dp, line, shape).padding(horizontal = 14.dp, vertical = 6.dp),
-            Arrangement.spacedBy(8.dp), Alignment.CenterVertically,
+            Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
         ) {
             if (lead != null) Box(Modifier.size(20.dp).shadow(8.dp, CircleShape, ambientColor = lead, spotColor = lead).background(lead, CircleShape))
             T(label, 13, bold = on, maxLines = 1)
@@ -196,6 +208,7 @@ fun AddDot(desc: String, enabled: Boolean = true, onClick: () -> Unit) {
 fun Toggle(on: Boolean, desc: String, enabled: Boolean = true, onChange: (Boolean) -> Unit) {
     val x by animateFloatAsState(if (on) 1f else 0f, motion())
     val haptic = LocalHapticFeedback.current
+    val accent = LocalAccent.current
     Box(
         Modifier.size(56.dp, 48.dp).alpha(if (enabled) 1f else 0.4f)
             .toggleable(on, enabled = enabled, role = Role.Switch) {
@@ -208,22 +221,26 @@ fun Toggle(on: Boolean, desc: String, enabled: Boolean = true, onChange: (Boolea
             Alignment.CenterStart,
         ) {
             // fade the gradient in with the thumb instead of hard-cutting it
-            Box(Modifier.matchParentSize().alpha(x).background(Brush.horizontalGradient(listOf(Indigo, Cyan)), RoundedCornerShape(14.dp)))
-            Box(Modifier.padding(start = (3f + 20f * x).dp).size(22.dp).background(Frost, CircleShape))
+            Box(Modifier.matchParentSize().alpha(x).background(accent, RoundedCornerShape(14.dp)))
+            // a pale accent would swallow a pale thumb
+            Box(Modifier.padding(start = (3f + 20f * x).dp).size(22.dp).background(if (on && accent.luminance() > 0.6f) Void else Frost, CircleShape))
         }
     }
 }
 
-// Gradient track #6366F1 -> #00F0FF with a glowing white thumb. material3's Slider keeps drag and accessibility.
+// Accent-filled track, or a full-width [rail] gradient (hue and saturation). material3's Slider keeps drag and accessibility.
 @Composable
-fun GSlider(value: Float, range: ClosedFloatingPointRange<Float>, desc: String, modifier: Modifier = Modifier, onChange: (Float) -> Unit) {
+fun GSlider(value: Float, range: ClosedFloatingPointRange<Float>, desc: String, modifier: Modifier = Modifier, rail: Brush? = null, onChange: (Float) -> Unit) {
+    val accent = LocalAccent.current
     Slider(
         value, onChange, modifier.semantics { contentDescription = desc }, valueRange = range,
-        thumb = { Box(Modifier.size(24.dp).shadow(12.dp, CircleShape, ambientColor = Cyan, spotColor = Cyan).background(Frost, CircleShape)) },
+        thumb = { Box(Modifier.size(24.dp).shadow(8.dp, CircleShape).background(Frost, CircleShape).border(2.dp, Void.copy(alpha = 0.25f), CircleShape)) },
         track = { st ->
             val f = ((st.value - range.start) / (range.endInclusive - range.start)).coerceIn(0f, 1f)
-            Box(Modifier.fillMaxWidth().height(8.dp).background(Frost.copy(alpha = 0.12f), RoundedCornerShape(4.dp))) {
-                Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(Brush.horizontalGradient(listOf(Indigo, Cyan)), RoundedCornerShape(4.dp)))
+            val shape = RoundedCornerShape(5.dp)
+            if (rail != null) Box(Modifier.fillMaxWidth().height(10.dp).background(rail, shape))
+            else Box(Modifier.fillMaxWidth().height(10.dp).background(Frost.copy(alpha = 0.12f), shape)) {
+                Box(Modifier.fillMaxWidth(f).fillMaxHeight().background(accent, shape))
             }
         },
     )
@@ -249,7 +266,7 @@ val TABS = listOf(
 // Floating pill bar.
 @Composable
 fun NavBar(tab: Int, tabs: List<Int>, onTab: (Int) -> Unit, modifier: Modifier = Modifier) {
-    Row(modifier.fillMaxWidth().height(72.dp).glass(36, Frost.copy(alpha = 0.16f), fill = Frost.copy(alpha = 0.09f)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+    Row(modifier.fillMaxWidth().height(72.dp).glass(36, Frost.copy(alpha = 0.08f), fill = Color(0xFF161A1E)).padding(6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         tabs.forEach { i ->
             val (label, icon) = TABS[i]
             val on = i == tab
