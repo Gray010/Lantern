@@ -4,7 +4,13 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.PI
+import kotlin.math.ceil
+import kotlin.math.exp
+import kotlin.math.sign
+import kotlin.math.sin
 import kotlin.math.sqrt
+import kotlin.math.tanh
 
 class SyncModesTest {
     private val pal = listOf(rgbF(255, 0, 0), rgbF(0, 255, 0), rgbF(0, 0, 255))
@@ -122,7 +128,7 @@ class SyncModesTest {
     }
 
     // Onsets as in cleanKicksAreBeats, plus a tracker that "fires" on the chosen blocks.
-    private fun beatsWith(conf: Float, fires: Set<Int>): Int {
+    private fun beatsWith(conf: Float, fires: Set<Int>, low: Double = 0.0): Int {
         var blk = 0
         val tracker = object : BeatTracker {
             override fun feed(x: FloatArray) = blk in fires
@@ -135,7 +141,7 @@ class SyncModesTest {
             val now = blk * 1024L * 1000 / rate
             for (i in buf.indices) {
                 val ph = now % 500 / 1000.0 + i / rate.toDouble()
-                val v = 0.8 * Math.exp(-ph * 30) * (Math.sin(2 * Math.PI * 100 * ph) + 0.5 * Math.sin(2 * Math.PI * 2000 * ph))
+                val v = 0.8 * Math.exp(-ph * 30) * (low * Math.sin(2 * Math.PI * 100 * ph) + 0.5 * Math.sin(2 * Math.PI * 2000 * ph))
                 buf[i] = Math.round(v * 32767).toInt().toShort()
             }
             if (an.feed(buf, buf.size, now).beat) beats++
@@ -154,6 +160,52 @@ class SyncModesTest {
         assertTrue("$stalled", stalled in 3..5)
         val unlocked = beatsWith(0f, emptySet())
         assertTrue("$unlocked", unlocked in 6..8)
+    }
+
+    @Test fun aKickOverrulesTheTracker() { // tracker locked but off the beat
+        val n = beatsWith(0.2f, setOf(10, 54, 97, 140), low = 1.0)
+        assertTrue("$n", n in 6..8) // calculated: 7, all on the kick
+    }
+
+    // 12 s of synthetic dance music, sampled exactly as the numbers in the plan were. Returns beat times and kick times in ms.
+    private fun dance(bpm: Int, kick: Double = 1.0): Pair<List<Long>, List<Long>> {
+        val rate = 44100; val an = Analyzer(rate); val buf = ShortArray(1024); val b = 60.0 / bpm
+        val lead = intArrayOf(220, 277, 330, 440, 330, 277, 247, 330); val bass = intArrayOf(55, 55, 65, 49)
+        fun env(t: Double, p: Double, off: Double, d: Double) = if (t < off) 0.0 else exp(-((t - off) % p) / d)
+        var seed = 1L; var prev = 0.0; val beats = ArrayList<Long>(); val kicks = ArrayList<Long>()
+        for (blk in 0 until 12 * rate / 1024) {
+            for (i in buf.indices) {
+                val t = (blk * 1024 + i).toDouble() / rate; val k = t % b
+                seed = (seed * 1103515245 + 12345) and 0x7fffffff
+                val noise = seed / 1073741824.0 - 1; val hiss = noise - prev; prev = noise
+                val v = kick * sin(2 * PI * (50 * k + 6 * (1 - exp(-k / 0.03)))) * exp(-k / 0.13) +
+                    hiss * (0.1 * env(t, b / 4, 0.0, 0.02) + 0.12 * env(t, b, b / 2, 0.06)) + 0.25 * noise * env(t, 2 * b, b, 0.07) +
+                    0.35 * sign(sin(2 * PI * lead[(t / (b / 4)).toInt() % 8] * t)) * env(t, b / 4, 0.0, 0.08) +
+                    0.35 * sign(sin(2 * PI * bass[(t / (b * 4)).toInt() % 4] * t)) * (1 - 0.8 * exp(-k / 0.12))
+                buf[i] = (0.9 * tanh(2.2 * v) * 32767).toInt().toShort()
+            }
+            val now = (blk + 1) * 1024L * 1000 / rate
+            val a = an.feed(buf, buf.size, now)
+            if (a.beat) beats.add(now)
+            if (a.kick) kicks.add(now)
+        }
+        return beats to kicks
+    }
+
+    @Test fun beatsLandOnTheKick() {
+        for ((bpm, kick) in listOf(128 to 1.0, 140 to 1.0, 128 to 0.4)) {
+            val p = 60_000.0 / bpm
+            val beats = dance(bpm, kick).first.filter { it > 2000 }
+            val on = beats.count { (it + 20) % p < 120 } / beats.size.toDouble()
+            val wanted = generateSequence(ceil(2000 / p) * p) { it + p }.takeWhile { it < 11_800 }.toList()
+            val covered = wanted.count { q -> beats.any { it >= q - 20 && it < q + 100 } } / wanted.size.toDouble()
+            assertTrue("$bpm/$kick on=$on covered=$covered", on >= 0.8 && covered >= 0.8)
+        }
+    }
+
+    @Test fun noKickKeepsTheOldBeats() {
+        val (beats, kicks) = dance(128, 0.0)
+        assertTrue("beats=${beats.size} kicks=${kicks.size}", beats.size >= 12 && kicks.size <= 3)
     }
 
     @Test fun swingFillsTheRangeOnCompressedMusic() {

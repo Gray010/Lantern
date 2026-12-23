@@ -71,6 +71,23 @@ private class Rise {
     }
 }
 
+// A kick: the lowest bands rise far more than they have lately. Rises, not levels, so a sustained bass does not hide it.
+private class Kick {
+    private val prev = FloatArray(3)
+    private var avg = 0f
+    private var top = 0f
+    private var last = -1000L
+    fun hit(m: FloatArray, floor: Float, now: Long): Boolean {
+        var rise = 0f
+        for (i in 0..2) { rise += max(0f, m[i] - prev[i]); prev[i] = m[i] }
+        val h = rise > floor && rise > avg * 2 && rise > top * 0.4f && now - last > 250
+        avg += (rise - avg) * 0.1f
+        top = max(rise, top * 0.99229f) // 3 s release at 23 ms a block
+        if (h) last = now
+        return h
+    }
+}
+
 // Running peak of rms: instant attack, ~5 s release, so quiet and loud sources both reach the full 0..1 range.
 class AutoGain {
     var peak = FLOOR; private set
@@ -118,7 +135,8 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
     private var lastTracked = -10_000L
     private var seen = 0L
     private var onset = false
-    private val low = Rise(); private val midR = Rise(); private val high = Rise()
+    private var lastKick = -10_000L
+    private val low = Kick(); private val midR = Rise(); private val high = Rise()
     private val x = FloatArray(FRAME)
     private val ev = AudioEvent(TarsosDSPAudioFormat(rate.toFloat(), 16, 1, true, false)).also { it.floatBuffer = x }
     // 0.3 = TarsosDSP's default peak threshold; it keeps the compressed-kick test at 8 beats in 4 s (7 at 0.5, 12 at 0.2)
@@ -149,12 +167,18 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
             val locked = tempo != null && tempo.confidence() > 0f && now - lastTracked <= 2000
             hit = tracked || (onset && !locked)
         }
-        val beat = hit && now - lastBeat > 250 && r > 0.01f
-        if (beat) lastBeat = now
         val mid = band(2f, 500, 1000, 2000); val treble = band(4f, 4000, 8000, 12000)
         val level = gain.norm(r, now)
+        val kick = n == FRAME && low.hit(
+            floatArrayOf(goertzel(b, n, 43), goertzel(b, n, 86), goertzel(b, n, 129)),
+            if (r > 0.01f) gain.peak * 0.5f else Float.MAX_VALUE, now,
+        )
+        if (kick) lastKick = now
+        // While kicks are present they own the flag, so a hat just before one cannot hide it.
+        val beat = (if (now - lastKick < 2000) kick else hit) && now - lastBeat > 250 && r > 0.01f
+        if (beat) lastBeat = now
         val floor = if (r > 0.01f) gain.peak * 0.15f else Float.MAX_VALUE
-        val kick = low.hit(bass, floor, now); val body = midR.hit(mid, floor, now); val hat = high.hit(treble, floor, now)
+        val body = midR.hit(mid, floor, now); val hat = high.hit(treble, floor, now)
         return Audio(r, bass, mid, treble, beat, level, kick, body, hat, swing = swing.norm(r, now))
     }
 
