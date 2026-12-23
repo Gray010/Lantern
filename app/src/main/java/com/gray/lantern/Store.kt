@@ -52,6 +52,7 @@ class Store(private val p: SharedPreferences) {
     var bright: Int get() = p.getInt("bright", 80); set(v) = p.edit().putInt("bright", v).apply()
     var fx: Int get() = p.getInt("fx", 39); set(v) = p.edit().putInt("fx", v).apply()
     var pattern: Int get() = p.getInt("pattern", -1); set(v) = p.edit().putInt("pattern", v).apply() // controller pattern playing, -1 = none
+    var syncPattern: Int get() = p.getInt("syncPattern", -1); set(v) = p.edit().putInt("syncPattern", v).apply() // Patterns style: locked pattern, -1 = Lantern picks
     var fspeed: Int get() = p.getInt("fspeed", 50); set(v) = p.edit().putInt("fspeed", v).apply()
     var csens: Int get() = p.getInt("csens", 50); set(v) = p.edit().putInt("csens", v).apply()
     var mspeed: Int get() = p.getInt("mspeed", 40); set(v) = p.edit().putInt("mspeed", v).apply()

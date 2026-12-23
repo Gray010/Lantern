@@ -203,7 +203,8 @@ class Ble(private val ctx: Context, private val visible: () -> Boolean, private 
             val d = SystemClock.elapsedRealtime() - t0
             ok++; okTotal++; latencySum += d
             delayEma = if (delayEma == 0f) d.toFloat() else delayEma * 0.9f + d * 0.1f
-            if (key != "c" && key != "rate") note("→ ${Cmd.hex(v)}") // colour and rate-test writes come at up to 20/s; the stats panel shows the last one
+            // colour and rate-test writes (and brightness and speed during sync) come at up to 20/s; the stats panel shows the last one
+            if (key != "c" && key != "rate" && !(wantFast && (key == "b" || key == "sp"))) note("→ ${Cmd.hex(v)}")
         } else { failed++; failTotal++; note("✗ ${Cmd.hex(v)} ($why)") }
         pump()
     }
