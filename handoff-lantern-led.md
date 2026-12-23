@@ -174,13 +174,13 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Effect ID map | not started | — | use Tests tab explorer |
 | Pattern library (v4.1) | **built; CI passed (release `build-58`, 2026-12-23); all nine strip checks passed (Gray, 2026-12-23); not merged to main** | branch `claude/gifted-knuth-9z2syv`; `Patterns.kt`, `PatternsPage.kt`; spec and plan in `docs/superpowers/` | colour check passed (names match the strip) |
 | Patterns with music (v4.2) | **built; CI passed (release `build-59`, 2026-12-23); Gray's strip checks 2026-12-23: 1 and 4-9 pass; 2 (beat pulse), 3 (speed follows the song) and 10 (Auto says groove on beat-heavy EDM) fail; not merged to main** | branch `claude/gifted-knuth-9z2syv`; `PatternSync.kt` | the 400 ms hold works; 2, 3 and 10 are fixed by 4.3 |
-| Beat sync (v4.3), with build 57 merged in | **built, CI not run yet, untested on the strip** | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-23-beat-sync.md` | kick detector, steady kicks are a peak, deeper pattern pulse, Light delay |
+| Beat sync (v4.3), with build 57 merged in | **built; CI passed (release `build-60`, 2026-12-23); untested on the strip; not merged to main** | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-23-beat-sync.md` | kick detector, steady kicks are a peak, deeper pattern pulse, Light delay. Known, not fixed: leaving Patterns and stopping sync within the light delay keeps the sync's pattern speed |
 | Colour-matched patterns in Auto | idea agreed, no design yet | — | after 4.3 passes on the strip |
 | Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
-1. **Next action:** the main session reviews the diff, pushes `claude/hopeful-rubin-6pn1sg` once and watches CI (`testDebugUnitTest assembleRelease`).
-2. After CI passes, send Gray the release link; he runs strip checks 0-7 from `docs/superpowers/plans/2026-12-23-beat-sync.md` (0 = set Light delay on the Bluetooth speaker, first). If the strip disagrees, tune the values the plan names; real songs and the phone-to-strip delay are untested.
+1. **Next action:** Gray installs `build-60` and runs strip checks 0-7 from `docs/superpowers/plans/2026-12-23-beat-sync.md` (0 = set Light delay on the Bluetooth speaker, first).
+2. If the strip disagrees, tune the values the plan names; real songs and the phone-to-strip delay are untested.
 3. Then design colour-matched patterns in Auto (ask before building). Proposed, not approved: allow only patterns whose colours are all in the sync palette or album art (orange counts as red or yellow); about half of Auto's changes; where nothing fits, use a running pattern at peaks or a normal style; the Patterns style stays unmatched.
 4. Merge 4.1-4.3 to main when Gray asks.
 5. Still unchecked from v4.0: the layout of every screen on the Samsung; evening modes with the screen off (no freezing), pairing dialog and saved strip, connect on open, idle disconnect and QS tile toggle, screen sync delay. Collect bugs one at a time before any fix build.
