@@ -14,7 +14,7 @@ android {
         targetSdk = 35
         val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
         versionCode = run
-        versionName = "4.3.$run"
+        versionName = "4.4.$run"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") } // aubio (native) for the phones that matter
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }

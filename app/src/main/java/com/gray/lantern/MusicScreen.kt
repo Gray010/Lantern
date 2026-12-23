@@ -118,6 +118,10 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
             T("Album art needs notification access to read the current track.", 12, Dim)
             Pill("Allow notification access", true, { ui.openListenerSettings() }, Modifier.fillMaxWidth())
         } else if (art) T("Using the colours of the current cover" + (if (runner.art == null) " (nothing playing yet)" else ""), 12, Dim)
+        if (auto) {
+            Pill("Include patterns", runner.autoPatterns, { runner.useAutoPatterns(!runner.autoPatterns) }, Modifier.fillMaxWidth())
+            T("Auto mixes in moving patterns that match your colours.", 12, Dim)
+        }
     }
 
     Labeled("Brightness", "${runner.bright}%") { GSlider(runner.bright.toFloat(), 1f..100f, "Brightness") { runner.changeBright(it.toInt()) } }

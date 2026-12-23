@@ -99,6 +99,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Patterns: `Runner.pattern` is kept beside `running` (which stays null); colour and pattern share queue key `"c"`; speed is sent only by its slider | survives reconnect and restart; idle disconnect still applies; last tap wins |
 | Patterns with music (4.2): its own Music style, not part of Auto; Lantern picks by section or Gray locks one (`lock` kept in prefs `syncPattern`); brightness is a share of his setting; 400 ms with nothing sent after a pattern; no white drop burst | approved by Gray 2026-12-23; design in `docs/superpowers/specs/2026-12-23-music-patterns-design.md` |
 | Fix beats and sections (4.3) before adding patterns to Auto | Auto would inherit both faults; Gray asked for the 4.3 plan 2026-12-23. The 4.3 plan replaces the Beat flag and Auto rows above once built |
+| Patterns in Auto (4.4): about half of Auto's changes take a pattern, if one fits, never the same twice running; every colour within 35 degrees of hue of a sync or album-art colour, white beside another colour, all-white only with a pale colour, 7-colour only with all six hues; `PATTERN_SUITED` only, no fitting peak pattern means a running one, nothing fitting means a normal style; "Include patterns" button on the Music screen (Auto only, on by default, prefs `autoPatterns`); hard cut in and out on a beat | approved by Gray 2026-12-24, he added the button; design in `docs/superpowers/plans/2026-12-24-patterns-in-auto.md` |
 | Per-LED control: not on this controller. Build a **pattern library** instead (Patterns page in Effects, 213 numbers on 117 tiles) | no per-LED screen in Magic Lantern; lotus-lamp-rs found the DIY commands dead on a MELK-OA10. Gray chose patterns over an ESP32 swap (2026-12-23) |
 
 ## 7. Changed / rejected
@@ -117,7 +118,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Debug APK in CI → release APK
 - Auto picking one of 4 presets every ~8 s by BPM/energy scores (`AutoPicker`) → section-based `AutoDj`
 - Colour ring on Home → hue + saturation sliders (approved redesign)
-- Patterns kept out of Auto (4.2) → colour-matched patterns in Auto, after 4.3
+- Patterns kept out of Auto (4.2) → colour-matched patterns in Auto (4.4; built before the 4.3 strip checks)
 - ❌ Per-LED control on this controller (no working command)
 - ❌ Using the existing `Audio.kick` flag for beats (it hardly fires under a sustained bass)
 - ❌ Asking again for the brightness memory test
@@ -174,15 +175,15 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Effect ID map | not started | — | use Tests tab explorer |
 | Pattern library (v4.1) | **built; CI passed (release `build-58`, 2026-12-23); all nine strip checks passed (Gray, 2026-12-23); not merged to main** | branch `claude/gifted-knuth-9z2syv`; `Patterns.kt`, `PatternsPage.kt`; spec and plan in `docs/superpowers/` | colour check passed (names match the strip) |
 | Patterns with music (v4.2) | **built; CI passed (release `build-59`, 2026-12-23); Gray's strip checks 2026-12-23: 1 and 4-9 pass; 2 (beat pulse), 3 (speed follows the song) and 10 (Auto says groove on beat-heavy EDM) fail; not merged to main** | branch `claude/gifted-knuth-9z2syv`; `PatternSync.kt` | the 400 ms hold works; 2, 3 and 10 are fixed by 4.3 |
-| Beat sync (v4.3), with build 57 merged in | **built; CI passed (release `build-60`, 2026-12-23); untested on the strip; not merged to main** | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-23-beat-sync.md` | kick detector, steady kicks are a peak, deeper pattern pulse, Light delay. Known, not fixed: leaving Patterns and stopping sync within the light delay keeps the sync's pattern speed |
-| Colour-matched patterns in Auto | idea agreed, no design yet | — | after 4.3 passes on the strip |
+| Beat sync (v4.3), with build 57 merged in | **built; CI passed (release `build-60`, 2026-12-23); untested on the strip; not merged to main** | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-23-beat-sync.md` | kick detector, steady kicks are a peak, deeper pattern pulse, Light delay; the light-delay speed bug is fixed in 4.4 |
+| Patterns in Auto (v4.4) | **built, CI not run yet, untested on the strip**; not merged to main | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-24-patterns-in-auto.md` | includes the Include patterns button |
 | Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
-1. **Next action:** Gray installs `build-60` and runs strip checks 0-7 from `docs/superpowers/plans/2026-12-23-beat-sync.md` (0 = set Light delay on the Bluetooth speaker, first).
-2. If the strip disagrees, tune the values the plan names; real songs and the phone-to-strip delay are untested.
-3. Then design colour-matched patterns in Auto (ask before building). Proposed, not approved: allow only patterns whose colours are all in the sync palette or album art (orange counts as red or yellow); about half of Auto's changes; where nothing fits, use a running pattern at peaks or a normal style; the Patterns style stays unmatched.
-4. Merge 4.1-4.3 to main when Gray asks.
+1. **Next action:** push, check CI for 4.4; then Gray installs it and runs 4.3's strip checks 0-7 from `docs/superpowers/plans/2026-12-23-beat-sync.md` (0 = set Light delay on the Bluetooth speaker, first), then 4.4's checks in `docs/superpowers/plans/2026-12-24-patterns-in-auto.md`.
+2. If the strip disagrees, tune the values the plans name; real songs and the phone-to-strip delay are untested.
+3. Nothing further to design until those checks are back.
+4. Merge 4.1-4.4 to main when Gray asks.
 5. Still unchecked from v4.0: the layout of every screen on the Samsung; evening modes with the screen off (no freezing), pairing dialog and saved strip, connect on open, idle disconnect and QS tile toggle, screen sync delay. Collect bugs one at a time before any fix build.
 6. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
 7. Later: AGP 9 migration for Compose 2026.08+; app-specific baseline profile (needs device/emulator); read the Pixels setting.

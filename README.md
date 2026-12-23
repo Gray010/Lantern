@@ -50,6 +50,8 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 
 Auto compares the last few seconds of the song with the last twenty to tell a calm part from a groove, a build-up or a peak; steady kicks also count as a peak. It changes style on a beat when the part changes, and otherwise every 8 to 15 seconds. A drop changes it straight away.
 
+Auto also mixes in the controller's moving patterns, about half the time, choosing only ones close to your sync colours (or the album cover's). A pattern cannot be crossfaded, so it starts and ends with a hard cut. Turn off "Include patterns" on the Music screen to leave them out.
+
 With phone audio, the Light delay slider holds the lights back to match a Bluetooth speaker.
 
 Patterns picks a pattern for each part of the song, or you can lock one.
