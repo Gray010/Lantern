@@ -203,7 +203,7 @@ class MainActivity : ComponentActivity() {
                     ),
                 ) {
                     var tab by rememberSaveable { mutableIntStateOf(store.startTab.takeIf { it != 3 || showLab } ?: 0) }
-                    var page by rememberSaveable { mutableStateOf("") } // sub-page of Music or Settings
+                    var page by rememberSaveable { mutableStateOf("") } // sub-page of Effects, Music or Settings
                     var glow by rememberSaveable { mutableStateOf(false) }
                     val go = { p: String -> page = p }
                     val back = { page = if (page.startsWith("edit:")) "styles" else "" }
@@ -224,7 +224,7 @@ class MainActivity : ComponentActivity() {
                                 ) {
                                     when (t) {
                                         0 -> HomeScreen(ble, store, runner, ui, openGlow)
-                                        1 -> EffectsScreen(store, runner, ui, openGlow)
+                                        1 -> EffectsScreen(ble, store, runner, ui, p, go, back, openGlow)
                                         2 -> MusicScreen(store, runner, ui, p, go, back, openGlow)
                                         3 -> LabScreen(ble, store, runner)
                                         else -> SettingsScreen(ble, store, runner, ui, p, go, back)
