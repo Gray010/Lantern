@@ -92,6 +92,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Built-in styles: Auto, Pulse, Kick & snare, Sparkle, Tempo wash, Ember, Spectrum, Beat flash, Smooth flow; a saved custom style with a new built-in name is renamed "<name> (mine)" | approved redesign |
 | Auto (`AutoDj`): last 2 s vs 12 s → calm / groove / build-up / peak; skips the 2 last styles; max 28 s; changes on a beat with 1.1 s crossfade; a drop cuts at once. The 0.6 s white burst follows the Drop detection setting (off by default) | respects his setting |
 | Redesign: true black, lamp header + full-screen glow, pale pill buttons, striped previews, Styles gallery and editor pages, Settings sub-pages, music stats in Lab; margin 20 dp, spacing 4/8/12/16/24; his values: 24 drawn LEDs, title 47 sp, tile corners 20 dp, preview 25 dp / 11 dp, tile padding 4 dp, Music hero 320 dp | approved mock + his tweaks |
+| Patterns: `Runner.pattern` is kept beside `running` (which stays null); colour and pattern share queue key `"c"`; speed is sent only by its slider | survives reconnect and restart; idle disconnect still applies; last tap wins |
 | Per-LED control: not on this controller. Build a **pattern library** instead (Patterns page in Effects, 213 numbers on 117 tiles) | no per-LED screen in Magic Lantern; lotus-lamp-rs found the DIY commands dead on a MELK-OA10. Gray chose patterns over an ESP32 swap (2026-12-23) |
 
 ## 7. Changed / rejected
@@ -131,7 +132,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Clock sync | `7E0783HHMMSSWDFFEF` | capture, not needed |
 
 - Effect IDs: Water 1–3 = 0x27–0x29 (39–41); 0x90 (144) probably Curtain 1, unconfirmed.
-- Pattern numbers 0x00–0xD4 with names: table in `docs/superpowers/plans/2026-12-23-pattern-library.md` (from lotus-lamp-rs, MIT; built against a MELK-OA10, Gray confirmed 30 blue, 28 green, 26 red on his strip 2026-12-23; the brightness slider dims 39). There 0x90 is "W-R-W Flow Back", not Curtain 1.
+- Pattern numbers 0x00–0xD4 with names: `Patterns.kt` (117 entries; a forward/back pair is one entry; from lotus-lamp-rs, MIT; built against a MELK-OA10, Gray confirmed 30 blue, 28 green, 26 red on his strip 2026-12-23; the brightness slider dims 39). There 0x90 is "W-R-W Flow Back", not Curtain 1.
 - Never send command byte `0x87` (factory reset) or `0x24` (protect code): lotus-lamp-rs warning.
 - Capture colour examples: `7E070503FFFC0D10EF`, `7E070503FF00FF20EF`.
 - Send-rate test: "20/s for 10 s: asked 179, written 179, confirmed 179, failed 0, avg 4 ms".
@@ -143,7 +144,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 ## 9. People, terms & names
 - **People:** Gray (user).
 - **Terms & nicknames:** Magic Lantern = official app; "dingo" = Gray's jab when Claude errs; RGBIC = multi-colour addressable strip; "ML format" = 07/10.
-- **Names in use:** repo `gray010/lantern`, last branch `claude/stoic-keller-c4wlhy` (merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com for version checks; no setup script, builds stay in CI); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `SyncModes.kt`, `Smart.kt`, `Parts.kt` (shared UI), `GlowScreen.kt`, `Live.kt`, `AubioTempo.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
+- **Names in use:** repo `gray010/lantern`, last branch `claude/stoic-keller-c4wlhy` (merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com for version checks; no setup script, builds stay in CI); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `Patterns.kt`, `PatternsPage.kt`, `SyncModes.kt`, `Smart.kt`, `Parts.kt` (shared UI), `GlowScreen.kt`, `Live.kt`, `AubioTempo.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`, `PatternsTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
 
 ## 10. Work state
 | Item | Status | Version / location | Notes |
@@ -157,11 +158,11 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | `docs/protocol.md` | done | main | update with new findings |
 | Old web page `index.html` | retired | not in repo | mode maths ported to `Modes.kt`/`Runner.kt` |
 | Effect ID map | not started | — | use Tests tab explorer |
-| Pattern library | design approved, plan written, **not built** | `docs/superpowers/specs/2026-12-23-pattern-library-design.md`, plan of the same name; branch `claude/gifted-knuth-9z2syv` | colour check passed (names match the strip); plan approved; waits for Gray's go to build |
+| Pattern library (v4.1) | **built, untested on the device and strip**; not compiled or tested until GitHub Actions runs on push | branch `claude/gifted-knuth-9z2syv`; `Patterns.kt`, `PatternsPage.kt`; spec and plan in `docs/superpowers/` | colour check passed (names match the strip) |
 | Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
-- **Pattern library (2026-12-23):** get Gray's go, then a Sonnet subagent builds the plan. After that: discuss patterns with music (his question; routes are in the design doc).
+- **Pattern library (v4.1):** review, push, check CI. Then Gray checks on the strip: red/green/blue tails match; speed and brightness change a playing pattern; app fully closed and reopened brings the pattern back; it keeps running 6 minutes after leaving the app; power off/on; music sync then a pattern tap (pattern plays and stays); a pattern scene; Candle and music sync unchanged. After that: discuss patterns with music (routes are in the design doc).
 0. Gray installs the v4.0 release APK and checks: strip brightness in sync, the four new styles, Auto (changes, drop cut), and every screen's layout on the Samsung.
 1. **Next action:** Gray installs the latest release APK and tests: evening modes with screen off (no freezing), pairing dialog + saved strip, connect on open, Bluetooth off/on auto-reconnect, idle disconnect + QS tile toggle, music/screen sync latency; collect bugs one at a time before any fix build.
 2. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.

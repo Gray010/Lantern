@@ -128,6 +128,7 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, openGlow: () -> U
     fun applyScene(sc: Scene) {
         sync(sc.color); hex = sc.color
         store.color = sc.color; runner.changeBright(sc.bright)
+        scenePattern(sc.mode)?.let { runner.playPattern(it); return }
         val kind = sc.mode.substringBefore(':'); val m = sc.mode.substringAfter(':', "")
         if (kind == "evening") ui.startMode(m)
         else {
@@ -143,7 +144,9 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, openGlow: () -> U
         scenes.toList().forEachIndexed { i, sc ->
             val kind = sc.mode.substringBefore(':'); val m = sc.mode.substringAfter(':', "")
             val style = if (kind == "sync") pickableModes(store.syncModes).firstOrNull { it.name == m } else null
+            val pattern = scenePattern(sc.mode)?.let(::findPattern)
             val cols = when {
+                pattern != null -> patternStripes(pattern)
                 kind == "evening" -> effectStripes(m, fade, hexRgb(sc.color))
                 style != null -> styleStripes(style, pal)
                 else -> listOf(hexRgb(sc.color))

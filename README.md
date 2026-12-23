@@ -29,6 +29,8 @@ Set the power, brightness and colour. Save colours as presets, or save a scene w
 
 There are eight evening effects: Candle, Fireplace, Lava lamp, Slow fade, Breathing, Breathing guide, Ocean and Aurora. They keep running with the screen off.
 
+The Patterns page plays the moving, multi-colour patterns built into the controller, picked by name. You can change their speed and direction, and save one in a scene. The controller runs them itself, so their colours can't be changed.
+
 ### Music
 
 Lantern can follow the microphone, the audio playing on the phone, or the colours on the screen. Apps with protected video, such as Netflix, show up as black in screen mode.
@@ -77,4 +79,4 @@ The app is written in Kotlin with Jetpack Compose. The code is in [`app/src/main
 
 ## Credits
 
-Beat detection uses [TarsosDSP](https://github.com/JorenSix/TarsosDSP), and tempo tracking uses [aubio](https://github.com/aubio/aubio). Both are GPL-3.0 and their source is included here. The fonts are Outfit and Inter.
+Beat detection uses [TarsosDSP](https://github.com/JorenSix/TarsosDSP), and tempo tracking uses [aubio](https://github.com/aubio/aubio). Both are GPL-3.0 and their source is included here. The fonts are Outfit and Inter. Pattern numbers and names come from [lotus-lamp-rs](https://github.com/bombpersons/lotus-lamp-rs) (MIT, Copyright (c) 2026 bombpersons).

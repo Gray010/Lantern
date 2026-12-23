@@ -31,3 +31,8 @@ Formats: `00/00` (byte 1 / byte 7, ours) and `07/10` (official app colour picker
 ## Findings
 - Effects did not play when the speed command was sent right after the effect; sending the effect alone works (likely cause, ~60%).
 - Capture: the official app sends the effect alone, no prefix or mode switch.
+
+## Patterns and limits (from lotus-lamp-rs, built against a MELK-OA10)
+- Built-in effect numbers `0x00`–`0xD4` are patterns, sent with the effect command above. Names are in `app/src/main/java/com/gray/lantern/Patterns.kt`; 30 blue, 28 green and 26 red confirmed on this strip (2026-12-23).
+- Per-pixel control is not available: that project found the DIY commands `0x32`–`0x34`, `0x39`, `0x40` and `0x58` had no effect. Not tested here.
+- **Do not send** command byte `0x87` (factory reset) or `0x24` (protect code).
