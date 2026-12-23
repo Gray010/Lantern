@@ -43,7 +43,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 private val BLURBS = mapOf(
-    "Auto" to "Picks for you", "Patterns" to "Multi-colour, moves with the song", "Pulse" to "New colour each beat", "Kick & snare" to "Two colours, one per drum",
+    "Auto" to "Picks for you", "Patterns" to "Multi-colour, moves with the song", "Pulse" to "New colour each beat", "Kick & snare" to "A colour for each drum",
     "Sparkle" to "White glints on hi-hats", "Tempo wash" to "Glides with the BPM", "Ember" to "Slow warm glow",
     "Spectrum" to "Bass, mid and treble", "Beat flash" to "Bright hit, quick fade", "Smooth flow" to "Drifts with the volume",
 )
@@ -124,6 +124,11 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
     var psens by remember { mutableIntStateOf(store.psens) }
     Labeled("Sensitivity", "%+.0f dB".format((psens - 50) / 50f * 12f)) {
         GSlider(psens.toFloat(), 1f..100f, "Sensitivity") { psens = it.toInt(); store.psens = psens }
+    }
+    if (source == "phone") {
+        var delay by remember { mutableIntStateOf(store.lightDelay) }
+        Labeled("Light delay", "$delay ms") { GSlider(delay.toFloat(), 0f..400f, "Light delay") { delay = it.toInt(); store.lightDelay = delay } }
+        T("Raise it if the lights run ahead of a Bluetooth speaker.", 12, Dim)
     }
     Segmented(listOf("Mic" to "mic", "Phone audio" to "phone", "Screen" to "screen"), source) { source = it; store.source = it }
     if (source == "screen") T("Screen colour follows what is on the display. DRM apps (Netflix, Prime, Disney+, Hotstar) show as black.", 12, Dim)

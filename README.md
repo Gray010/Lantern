@@ -40,15 +40,17 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Auto | Picks a style to suit the music |
 | Patterns | Plays the controller's moving patterns, with brightness on the beat and speed from the tempo |
 | Pulse | New colour on each beat |
-| Kick & snare | One colour for each drum |
-| Sparkle | White glints on hi-hats |
+| Kick & snare | A colour for each drum, moving to a new pair every 8 kicks |
+| Sparkle | Slowly drifting colour with white glints on hi-hats |
 | Tempo wash | Glides through your colours at the song's tempo |
 | Ember | Slow warm glow that rises with the volume |
 | Spectrum | Colour follows bass, mid and treble |
 | Beat flash | Bright hit, quick fade |
 | Smooth flow | Drifts with the volume |
 
-Auto compares the last few seconds of the song with the last twelve to tell a calm part from a groove, a build-up or a peak. It then changes style on a beat, or straight away on a drop.
+Auto compares the last few seconds of the song with the last twenty to tell a calm part from a groove, a build-up or a peak. It changes style on a beat when the part changes, and otherwise every 8 to 15 seconds. A drop changes it straight away.
+
+With phone audio, the Light delay slider holds the lights back to match a Bluetooth speaker.
 
 Patterns picks a pattern for each part of the song, or you can lock one.
 
