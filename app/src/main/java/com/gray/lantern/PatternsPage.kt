@@ -25,10 +25,6 @@ import androidx.compose.ui.unit.dp
 // The controller's built-in patterns, one group at a time.
 @Composable
 fun PatternsPage(ble: Ble, store: Store, runner: Runner, back: () -> Unit) {
-    val playing = runner.pattern?.let(::findPattern)
-    var group by rememberSaveable { mutableStateOf(playing?.group ?: PATTERN_GROUPS[0]) }
-    var reverse by rememberSaveable { mutableStateOf(playing != null && playing.back == runner.pattern) }
-
     PageHead("Patterns", back) { if (runner.pattern != null) Pill("Stop", false, { runner.stop() }) }
     T("The controller runs these itself. Previews show the colours, not the movement.", 12, Dim)
 
@@ -36,6 +32,16 @@ fun PatternsPage(ble: Ble, store: Store, runner: Runner, back: () -> Unit) {
     Labeled("Speed", "$fspeed") {
         GSlider(fspeed.toFloat(), 0f..100f, "Pattern speed") { fspeed = it.toInt(); store.fspeed = fspeed; ble.send("sp", Cmd.speed(fspeed)) }
     }
+    PatternPicker(runner.pattern, runner::playPattern)
+}
+
+// Group pills, direction switch and tiles; [current] is the marked pattern number.
+@Composable
+fun PatternPicker(current: Int?, pick: (Int) -> Unit) {
+    val playing = current?.let(::findPattern)
+    var group by rememberSaveable { mutableStateOf(playing?.group ?: PATTERN_GROUPS[0]) }
+    var reverse by rememberSaveable { mutableStateOf(playing != null && playing.back == current) }
+
     FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
         PATTERN_GROUPS.forEach { g -> Pill(g, g == group, { group = g }) }
     }
@@ -43,7 +49,7 @@ fun PatternsPage(ble: Ble, store: Store, runner: Runner, back: () -> Unit) {
     Segmented(listOf(words.first to false, words.second to true), reverse) { r ->
         reverse = r
         val next = playing?.inDirection(r)
-        if (next != null && next != runner.pattern) runner.playPattern(next)
+        if (next != null && next != current) pick(next)
     }
 
     val tiles = remember(group) { PATTERNS.filter { it.group == group }.map { it to patternStripes(it) } }
@@ -51,7 +57,7 @@ fun PatternsPage(ble: Ble, store: Store, runner: Runner, back: () -> Unit) {
         tiles.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
                 row.forEach { (p, cols) ->
-                    StripeTile(p.name, cols, Modifier.weight(1f).fillMaxHeight(), on = p == playing) { runner.playPattern(p.inDirection(reverse)) }
+                    StripeTile(p.name, cols, Modifier.weight(1f).fillMaxHeight(), on = p == playing) { pick(p.inDirection(reverse)) }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
             }

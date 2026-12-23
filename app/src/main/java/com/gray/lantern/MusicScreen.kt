@@ -43,7 +43,7 @@ import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 private val BLURBS = mapOf(
-    "Auto" to "Picks for you", "Pulse" to "New colour each beat", "Kick & snare" to "Two colours, one per drum",
+    "Auto" to "Picks for you", "Patterns" to "Multi-colour, moves with the song", "Pulse" to "New colour each beat", "Kick & snare" to "Two colours, one per drum",
     "Sparkle" to "White glints on hi-hats", "Tempo wash" to "Glides with the BPM", "Ember" to "Slow warm glow",
     "Spectrum" to "Bass, mid and treble", "Beat flash" to "Bright hit, quick fade", "Smooth flow" to "Drifts with the volume",
 )
@@ -52,11 +52,12 @@ private fun blurb(m: SyncMode) = BLURBS[m.name] ?: "Your own style"
 
 private fun pickMode(runner: Runner, store: Store, m: SyncMode) { runner.syncMode = m; store.syncSel = m.name }
 
-// [page] is "" (Music), "styles" (gallery) or "edit:<name>" (editor, empty name = new).
+// [page] is "" (Music), "patterns" (lock one), "styles" (gallery) or "edit:<name>" (editor, empty name = new).
 @Composable
 fun MusicScreen(store: Store, runner: Runner, ui: Ui, page: String, go: (String) -> Unit, back: () -> Unit, openGlow: () -> Unit) {
     when {
         page == "styles" -> StylesPage(store, runner, go, back)
+        page == "patterns" -> ChoosePage(runner, back)
         page.startsWith("edit:") -> EditorPage(store, runner, page.removePrefix("edit:"), back)
         else -> MainPage(store, runner, ui, go, openGlow)
     }
@@ -68,6 +69,7 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
     val on = runner.running == MIC || runner.running == SCREEN
     val sel = runner.syncMode
     val auto = sel.name == AUTO.name
+    val patterns = sel.name == PATTERN_STYLE.name
     var source by remember { mutableStateOf(store.source) }
     val custom = remember { store.syncModes }
     val pal = remember(runner.palette, runner.art) { (runner.art ?: runner.palette).map(::hexRgb) }
@@ -78,6 +80,7 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
             T(
                 when {
                     runner.running == SCREEN -> "Following the screen"
+                    runner.running == MIC && patterns -> if (runner.lock != null) "Locked pattern" else "Picked for the ${runner.autoSection.label}"
                     runner.running == MIC && auto -> "Picked by Auto for the ${runner.autoSection.label}"
                     else -> blurb(sel)
                 },
@@ -97,23 +100,25 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
 
     var editing by remember { mutableStateOf<Int?>(null) }
     val pals = runner.palette
-    FlowRow(Modifier.bleed(8.dp)) {
-        pals.forEachIndexed { i, c ->
-            Dot(hexColor(c), "Sync colour ${i + 1}. Tap to edit, long-press to remove", { editing = i }, {
-                if (pals.size > 2) runner.changePalette(pals.filterIndexed { j, _ -> j != i })
-            })
+    if (patterns) PatternBlock(runner, go) else {
+        FlowRow(Modifier.bleed(8.dp)) {
+            pals.forEachIndexed { i, c ->
+                Dot(hexColor(c), "Sync colour ${i + 1}. Tap to edit, long-press to remove", { editing = i }, {
+                    if (pals.size > 2) runner.changePalette(pals.filterIndexed { j, _ -> j != i })
+                })
+            }
+            if (pals.size < 12) AddDot("Add sync colour") { runner.changePalette(pals + pals.last()); editing = pals.size }
         }
-        if (pals.size < 12) AddDot("Add sync colour") { runner.changePalette(pals + pals.last()); editing = pals.size }
+        var art by remember { mutableStateOf(store.artPal) }
+        Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
+            Pill("Album art", art, { art = !art; runner.useArt(art) }, Modifier.weight(1f))
+            Pill("Photo", false, { ui.pickPhoto() }, Modifier.weight(1f))
+        }
+        if (art && !ui.listenerGranted()) {
+            T("Album art needs notification access to read the current track.", 12, Dim)
+            Pill("Allow notification access", true, { ui.openListenerSettings() }, Modifier.fillMaxWidth())
+        } else if (art) T("Using the colours of the current cover" + (if (runner.art == null) " (nothing playing yet)" else ""), 12, Dim)
     }
-    var art by remember { mutableStateOf(store.artPal) }
-    Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
-        Pill("Album art", art, { art = !art; runner.useArt(art) }, Modifier.weight(1f))
-        Pill("Photo", false, { ui.pickPhoto() }, Modifier.weight(1f))
-    }
-    if (art && !ui.listenerGranted()) {
-        T("Album art needs notification access to read the current track.", 12, Dim)
-        Pill("Allow notification access", true, { ui.openListenerSettings() }, Modifier.fillMaxWidth())
-    } else if (art) T("Using the colours of the current cover" + (if (runner.art == null) " (nothing playing yet)" else ""), 12, Dim)
 
     Labeled("Brightness", "${runner.bright}%") { GSlider(runner.bright.toFloat(), 1f..100f, "Brightness") { runner.changeBright(it.toInt()) } }
     var psens by remember { mutableIntStateOf(store.psens) }
@@ -143,7 +148,8 @@ private fun StylesPage(store: Store, runner: Runner, go: (String) -> Unit, back:
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
                 row.forEach { (m, cols) ->
                     Column(Modifier.weight(1f).fillMaxHeight()) {
-                        val sub = if (m.name == AUTO.name && runner.running == MIC && runner.autoName.isNotEmpty()) "Now playing ${runner.autoName}" else blurb(m)
+                        val now = m.name == runner.syncMode.name && (m.name == AUTO.name || m.name == PATTERN_STYLE.name)
+                        val sub = if (now && runner.running == MIC && runner.autoName.isNotEmpty()) "Now playing ${runner.autoName}" else blurb(m)
                         StripeTile(m.name, cols, Modifier.fillMaxWidth(), sub, m.name == runner.syncMode.name) { pickMode(runner, store, m) }
                         if (!m.builtin) Pill("Edit", false, { go("edit:${m.name}") }, Modifier.fillMaxWidth().semantics { contentDescription = "Edit ${m.name}" })
                     }
@@ -152,6 +158,26 @@ private fun StylesPage(store: Store, runner: Runner, go: (String) -> Unit, back:
             }
         }
     }
+}
+
+// Stands in for the sync colours: pattern colours are fixed.
+@Composable
+private fun PatternBlock(runner: Runner, go: (String) -> Unit) {
+    val locked = runner.lock?.let(::findPattern)
+    SectionHead("Pattern", "Choose") { go("patterns") }
+    Segmented(listOf("Lantern picks" to false, "Locked" to true), runner.lock != null) { lock ->
+        if (!lock) runner.lockPattern(null)
+        // keep what is playing; tapping Locked again must not replace the choice
+        else if (runner.lock == null) runner.lockPattern(PATTERNS.firstOrNull { it.name == runner.autoName }?.id ?: 0x27)
+    }
+    T(locked?.name ?: "Changes with the song", 12, Dim)
+}
+
+@Composable
+private fun ChoosePage(runner: Runner, back: () -> Unit) {
+    PageHead("Choose a pattern", back)
+    T("Tap one to lock it. Previews show the colours, not the movement.", 12, Dim)
+    PatternPicker(runner.lock) { runner.lockPattern(it) }
 }
 
 // The editor's settings on a fake 120 BPM beat, through the same syncFrame() as the real sync. Never touches the strip.
@@ -173,8 +199,8 @@ private fun ModePreview(mode: SyncMode, pal: List<FloatArray>) {
 private fun EditorPage(store: Store, runner: Runner, editing: String, back: () -> Unit) {
     val custom = remember { store.syncModes }
     val orig = custom.firstOrNull { it.name == editing }
-    // a new style starts from the selected one (Auto has no settings of its own)
-    val base = orig ?: runner.syncMode.takeIf { it.name != AUTO.name } ?: PRESETS[0]
+    // a new style starts from the selected one (Auto and Patterns have no settings of their own)
+    val base = orig ?: runner.syncMode.takeIf { it.name != AUTO.name && it.name != PATTERN_STYLE.name } ?: PRESETS[0]
     var name by rememberSaveable {
         mutableStateOf(orig?.name ?: generateSequence(1) { it + 1 }.map { if (it == 1) "Mine" else "Mine $it" }.first { n -> custom.none { it.name == n } })
     }

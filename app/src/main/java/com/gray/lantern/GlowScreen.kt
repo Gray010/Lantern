@@ -27,7 +27,11 @@ fun GlowScreen(runner: Runner, store: Store, onClose: () -> Unit) {
     val c = lerp(accentOf(runner.light), Void, if (runner.powered) 0.35f else 0.9f)
     val sub = when (runner.running) {
         MIC -> listOfNotNull(
-            if (runner.syncMode.name == AUTO.name) "Auto, ${runner.autoSection.label}" else "Music sync",
+            when (runner.syncMode.name) {
+                AUTO.name -> "Auto, ${runner.autoSection.label}"
+                PATTERN_STYLE.name -> "Patterns, ${runner.autoSection.label}"
+                else -> "Music sync"
+            },
             runner.live.bpm.takeIf { it > 0 }?.let { "$it BPM" },
         ).joinToString(", ")
         SCREEN -> "Screen sync"

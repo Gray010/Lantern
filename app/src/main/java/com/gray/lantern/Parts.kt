@@ -151,6 +151,7 @@ fun Lamp(rgb: Int, lit: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifi
 // Preview colours for a sync style: the real syncFrame() on the fake 120 BPM song, 6 s of it.
 fun styleStripes(m: SyncMode, pal: List<FloatArray>): List<FloatArray> {
     if (m.name == AUTO.name) return listOf("Ember", "Tempo wash", "Pulse").flatMap { n -> styleStripes(PRESETS.first { it.name == n }, pal).take(20) }
+    if (m.name == PATTERN_STYLE.name) return listOf(0x27, 0x93, 0x4D).flatMap { patternStripes(findPattern(it)!!) }
     val s = SyncState()
     return (1..120).map { syncFrame(m, s, fakeAudio(it * 50L, it * 50L - 50), pal, 50, 1f) }.filterIndexed { i, _ -> i % 2 == 0 }
 }
@@ -175,7 +176,7 @@ fun effectStripes(name: String, fade: List<FloatArray>, color: FloatArray): List
 // What the light is showing right now, for titles and the glow view.
 fun nowName(runner: Runner, store: Store): String = when (val r = runner.running) {
     null -> runner.pattern?.let { findPattern(it)?.name } ?: store.presets.firstOrNull { it.second.equals(store.color, true) }?.first ?: "Custom colour"
-    MIC -> if (runner.syncMode.name == AUTO.name) runner.autoName.ifEmpty { AUTO.name } else runner.syncMode.name
+    MIC -> runner.syncMode.name.let { if (it == AUTO.name || it == PATTERN_STYLE.name) runner.autoName.ifEmpty { it } else it }
     SCREEN -> "Screen colour"
     else -> r
 }
