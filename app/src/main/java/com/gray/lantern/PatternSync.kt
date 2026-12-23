@@ -31,11 +31,12 @@ class PatternSync {
         val env = (0.5f + 0.5f * max(flash, 0.6f * (a.level * trim).coerceIn(0f, 1f))) * gain
         if (want == null || now < holdUntil) return Step(null, null, null, env) // hold first: not even another pattern
         val top = max(1, user)
-        if (want != sent) {
-            sent = want; sentBright = top; holdUntil = now + HOLD_MS
-            return Step(want, top, null, env)
-        }
         val bright = (top * env).roundToInt().coerceIn(1, top)
+        if (want != sent) {
+            val start = if (gain < 1f) bright else top // no full flash in a silent room
+            sent = want; sentBright = start; holdUntil = now + HOLD_MS
+            return Step(want, start, null, env)
+        }
         val speed = (when (section) {
             Section.CALM -> 25f
             Section.GROOVE -> if (a.bpm > 0f) (30f + (a.bpm - 70f) / 110f * 40f).coerceIn(30f, 70f) else 50f

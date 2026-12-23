@@ -40,7 +40,7 @@ Music sync paints the whole strip one colour at a time. Gray wants the controlle
 - **Never picked by Lantern:** strobes, jumps, marquees, energy, Magic, Auto play. Any of them can still be locked by hand.
 - **When it changes:** `AutoDj` as it is. On a beat, at most 28 s per pattern, never the last two again, at once on a drop. Always the forward direction.
 - **Brightness:** a share of Gray's own setting: `0.5 + 0.5 * max(flash, 0.6 * level)`. `flash` is 1 on a beat or drop and falls to 0 in 400 ms. After 2 s of silence it fades to 1%.
-- **After a pattern change:** brightness goes to full just before the pattern is sent, then no brightness or speed for **400 ms**. Reason: a pattern did not play when speed followed straight after it. 400 ms is a starting guess to tune on the strip.
+- **After a pattern change:** brightness goes to full just before the pattern is sent, then no brightness or speed for **400 ms**. Reason: a pattern did not play when speed followed straight after it. 400 ms is a starting guess to tune on the strip. During silence the brightness stays faded.
 - **Speed:** rounded to 5, at most one change a second.
 - **Drop detection's white burst** does not apply: a white colour command would end the pattern. The drop is a full-brightness hit plus a new pattern.
 - **Locked:** the pattern stays; brightness and speed still follow the music.
