@@ -60,9 +60,23 @@ val PATTERN_SUITED = mapOf(
     Section.PEAK to patternNames { it.name.endsWith(" race") || it.name.endsWith(" flush") || it.name.endsWith(" wave") },
 )
 
+private val HUES = mapOf('R' to 0f, 'Y' to 60f, 'G' to 120f, 'C' to 180f, 'B' to 240f, 'P' to 300f)
+
+// The patterns Auto may mix in: their colours are fixed, so each must be close to a palette colour (orange is red and yellow). White goes with anything.
+fun patternsFor(pal: List<FloatArray>): Map<Section, List<String>> {
+    val hsv = pal.map { rgbToHsv(packRgb(it)) }
+    val have = HUES.filterValues { h -> hsv.any { c -> c[1] >= 0.4f && abs(c[0] - h).let { min(it, 360 - it) } <= 35f } }.keys
+    val pale = hsv.any { it[1] < 0.4f }
+    fun fits(p: Pattern) =
+        if (p.cols.all { it == 'W' }) pale else p.cols.all { it == 'W' || it in have || (it == '7' && have.size == HUES.size) }
+    val m = PATTERN_SUITED.mapValues { (_, names) -> names.filter { n -> fits(PATTERNS.first { it.name == n }) } }
+    return m + (Section.PEAK to m.getValue(Section.PEAK).ifEmpty { m.getValue(Section.BUILD) })
+}
+
 // The Auto mode: compares the last ~2 s of loudness with the last ~20 s and picks a suited preset (or pattern).
 class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<Section, List<String>> = SUITED) {
     var style = "Pulse"; private set
+    var patterns: Map<Section, List<String>> = emptyMap() // patterns Auto may mix in, by section
     var section = Section.GROOVE; private set
     var changes = 0; private set
     var cut = false; private set // the last change was a drop: no crossfade
@@ -120,7 +134,8 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
             section == Section.PEAK -> 1000L
             else -> 2000L
         }
-        if ((changes == 0 || now - since >= wait) && (beat || now - (beats.lastOrNull() ?: start) >= 1000)) change(now, false)
+        val gone = style !in suited.getValue(shown) && style !in patterns[shown].orEmpty() // a pattern no longer allowed
+        if ((changes == 0 || gone || now - since >= wait) && (beat || now - (beats.lastOrNull() ?: start) >= 1000)) change(now, false)
     }
 
     // 0..1 through a build-up (about 8 s), null outside one.
@@ -158,7 +173,9 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
     }
 
     private fun change(now: Long, drop: Boolean) {
-        val pool = suited.getValue(section) - style // never the same style twice running
+        val pats = patterns[section].orEmpty() - style
+        // never the same style twice running; no coin without patterns, so the sequence is then unchanged
+        val pool = if (pats.isNotEmpty() && rnd.nextBoolean()) pats else suited.getValue(section) - style
         style = pool[rnd.nextInt(pool.size)]
         shown = section; since = now; changes++; cut = drop
     }

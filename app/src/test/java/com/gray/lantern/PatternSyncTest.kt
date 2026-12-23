@@ -61,6 +61,11 @@ class PatternSyncTest {
         val s = p.at(5050, want = 0x29, a = silent)
         assertEquals(0x29, s.pattern); assertEquals(1, s.bright)
     }
+    @Test fun aPatternStartingAfterSilenceElsewhereStaysDark() { // Auto was on a normal style: no pattern wanted
+        val p = PatternSync(); val silent = Audio(0f, 0f, 0f, 0f, false, 0f)
+        for (i in 0..100) p.at(i * 50L, want = null, a = silent)
+        assertEquals(1, p.at(5050, a = silent).bright)
+    }
     @Test fun speedFollowsTheSong() {
         fun speed(s: Section, bpm: Float = 0f, climb: Float? = null): Int { val p = PatternSync(); p.at(0, s = s); return p.at(2000, a = soft.copy(bpm = bpm), s = s, climb = climb).speed!! }
         assertEquals(25, speed(Section.CALM)); assertEquals(50, speed(Section.GROOVE)); assertEquals(90, speed(Section.PEAK))

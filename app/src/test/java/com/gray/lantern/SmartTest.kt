@@ -147,6 +147,39 @@ class SmartTest {
         assertEquals(Section.GROOVE, kicks { it % 900 == 0L }.first)
     }
 
+    private val everyHue = listOf(rgbF(255, 0, 64), rgbF(255, 138, 0), rgbF(255, 230, 0), rgbF(61, 255, 106), rgbF(0, 240, 255), rgbF(58, 91, 255), rgbF(176, 0, 255), rgbF(255, 0, 168)) // the default sync palette
+    private fun colsOf(n: String) = PATTERNS.first { it.name == n }.cols
+
+    @Test fun patternsMatchThePalette() {
+        val m = patternsFor(listOf(rgbF(255, 0, 0), rgbF(0, 0, 255)))
+        assertTrue(m.values.flatten().all { n -> colsOf(n).all { it in "RBW" } && colsOf(n) != "W" })
+        assertTrue(m.getValue(Section.GROOVE).isNotEmpty() && m.getValue(Section.CALM).isEmpty())
+        assertTrue(m.getValue(Section.PEAK).isNotEmpty()) // no peak pattern fits, so running ones
+        assertEquals(m.getValue(Section.BUILD), m.getValue(Section.PEAK))
+    }
+    @Test fun orangeIsRedAndYellow() =
+        assertTrue("Red-yellow gradual" in patternsFor(listOf(rgbF(255, 128, 0))).getValue(Section.CALM))
+    @Test fun rainbowsNeedEveryHue() {
+        assertEquals(9, patternsFor(everyHue).getValue(Section.PEAK).size)
+        assertTrue(patternsFor(everyHue.take(4)).values.flatten().none { '7' in colsOf(it) })
+    }
+    @Test fun autoMixesPatternsAboutHalfTheTime() {
+        val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue) }
+        val s = play(dj, 0, 600_000) { 0.3f }.map { it.second }
+        val share = s.count { n -> PRESETS.none { it.name == n } } / s.size.toDouble()
+        assertTrue("$share", share in 0.3..0.7)
+        s.zipWithNext { a, b -> assertTrue(a != b) }
+    }
+    @Test fun aPatternThatNoLongerFitsIsLeftOnTheNextBeat() {
+        val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue) }
+        var t = 0L
+        while (PRESETS.any { it.name == dj.style } && t < 300_000) { play(dj, t, 500) { 0.3f }; t += 500 }
+        assertTrue(PRESETS.none { it.name == dj.style })
+        dj.patterns = emptyMap()
+        play(dj, t, 550) { 0.3f }
+        assertTrue(PRESETS.any { it.name == dj.style })
+    }
+
     @Test fun hsvRoundTrip() {
         assertEquals(0xFF0000, hsvToRgb(0f, 1f, 1f))
         assertEquals(0x00FF00, hsvToRgb(120f, 1f, 1f))
