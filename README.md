@@ -38,6 +38,7 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Style | What the strip does |
 |---|---|
 | Auto | Picks a style to suit the music |
+| Patterns | Plays the controller's moving patterns, with brightness on the beat and speed from the tempo |
 | Pulse | New colour on each beat |
 | Kick & snare | One colour for each drum |
 | Sparkle | White glints on hi-hats |
@@ -48,6 +49,8 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Smooth flow | Drifts with the volume |
 
 Auto compares the last few seconds of the song with the last twelve to tell a calm part from a groove, a build-up or a peak. It then changes style on a beat, or straight away on a drop.
+
+Patterns picks a pattern for each part of the song, or you can lock one.
 
 You can also build your own styles, choose the sync colours, or take them from a photo or the current album cover.
 
