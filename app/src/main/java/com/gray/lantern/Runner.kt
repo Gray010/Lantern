@@ -232,7 +232,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             val buf = ShortArray(1024) // samples are analysed and dropped, never stored
             val tempo = AubioTempo.create(rate) // null if the native library is missing
             val an = Analyzer(rate, tempo); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
-            val gap = 1000L / store.syncRate // read once per start
+            val pacer = Pacer(1000L / store.syncRate) // read once per start
+            var due = 0L // when the last colour goes out; never moves back, so posts cannot overtake each other
             var beat = false; var kick = false; var snare = false; var hat = false; var lastSend = 0L
             val dd = DropDetector(); var burstUntil = 0L
             val dj = AutoDj(); val engine = SyncEngine()
@@ -251,21 +252,26 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val drop = dd.feed(now, a.level, a.bass)
                     if (drop && store.drops) burstUntil = now + 600 // white burst on the drop
                     val auto = syncMode.name == AUTO.name
-                    if (auto) dj.feed(now, a.rms, a.beat, drop)
-                    if (now - lastSend < gap) continue
+                    val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
+                    if (auto) dj.feed(now, a.rms, a.beat, drop, bpm)
+                    if (!pacer.ready(now)) continue
                     val dt = (now - lastSend).coerceAtMost(100); lastSend = now
                     val trim = trimOf(store.psens)
-                    val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
                     var input = a.copy(beat = beat, kick = kick, snare = snare, hat = hat, bpm = bpm)
-                    if (auto) dj.climb(now)?.let { input = input.copy(level = 0.8f * it + 0.2f * a.level) }
+                    if (auto) dj.climb(now)?.let { input = input.copy(swing = 0.8f * it + 0.2f * a.swing) }
                     val mode = if (auto) PRESETS.first { it.name == dj.style } else syncMode
                     val frame = engine.frame(mode, input, palRgb, if (auto) dj.changes else 0, dt, trim, cut = !auto || dj.cut)
                     val c = if (now < burstUntil) WHITE else frame
                     beat = false; kick = false; snare = false; hat = false
                     val k = packRgb(c); val nm = if (auto) dj.style else ""; val sec = dj.section
                     val ls = lt.frame(now, a, k, (a.level * trim).coerceIn(0f, 1f), engine.quiet, an.gain.peak)
-                    // hop to main only on change; the running check drops a post that lands after stop() restored the saved colour
-                    if (k != posted || ls != null || nm != autoName || sec != autoSection) { posted = k; main.post { if (running == MIC) { push(c); autoName = nm; autoSection = sec; if (ls != null) live = ls } } }
+                    // hop to main only on change; the checks drop a post that lands after stop() or a restarted sync.
+                    // Phone audio is captured before a Bluetooth speaker plays it, so those posts wait.
+                    if (k != posted || ls != null || nm != autoName || sec != autoSection) {
+                        posted = k
+                        due = maxOf(due, SystemClock.uptimeMillis() + if (phone) store.lightDelay else 0)
+                        main.postAtTime({ if (isActive && running == MIC) { push(c); autoName = nm; autoSection = sec; if (ls != null) live = ls } }, due)
+                    }
                 }
             } finally {
                 rec.stop(); rec.release(); tempo?.close()

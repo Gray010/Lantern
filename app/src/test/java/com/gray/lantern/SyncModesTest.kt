@@ -4,6 +4,7 @@ import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.math.sqrt
 
 class SyncModesTest {
     private val pal = listOf(rgbF(255, 0, 0), rgbF(0, 255, 0), rgbF(0, 0, 255))
@@ -25,9 +26,11 @@ class SyncModesTest {
         val m = preset("Pulse")
         val s = SyncState()
         val loud = Audio(0.5f, 0f, 0f, 0f, false)
-        assertArrayEquals(pal[0], syncFrame(m, s, loud, pal, 50, 2f), 0.01f)
+        val between = 0.45f + 0.55f * 0.4f * sqrt(0.5f) // level 0.5, bent by trim 2
+        assertArrayEquals(scale(pal[0], between), syncFrame(m, s, loud, pal, 50, 2f), 0.1f)
         assertArrayEquals(pal[1], syncFrame(m, s, loud.copy(beat = true), pal, 50, 2f), 0.01f)
-        assertArrayEquals(pal[1], syncFrame(m, s, loud, pal, 50, 2f), 0.01f) // no beat: stays
+        val fading = 0.45f + 0.55f * (1f - 0.05f / 0.26f)
+        assertArrayEquals(scale(pal[1], fading), syncFrame(m, s, loud, pal, 50, 2f), 0.1f) // no beat: stays, dimmer
     }
 
     @Test fun bassHeavySpectrumIsRed() {
@@ -118,6 +121,65 @@ class SyncModesTest {
         assertTrue("beats=$beats", beats in 6..8)
     }
 
+    // Onsets as in cleanKicksAreBeats, plus a tracker that "fires" on the chosen blocks.
+    private fun beatsWith(conf: Float, fires: Set<Int>): Int {
+        var blk = 0
+        val tracker = object : BeatTracker {
+            override fun feed(x: FloatArray) = blk in fires
+            override fun bpm() = 0f
+            override fun confidence() = conf
+        }
+        val rate = 44100; val an = Analyzer(rate, tracker); val buf = ShortArray(1024)
+        var beats = 0
+        while (blk < 172) { // ~4 s, kick every 500 ms
+            val now = blk * 1024L * 1000 / rate
+            for (i in buf.indices) {
+                val ph = now % 500 / 1000.0 + i / rate.toDouble()
+                val v = 0.8 * Math.exp(-ph * 30) * (Math.sin(2 * Math.PI * 100 * ph) + 0.5 * Math.sin(2 * Math.PI * 2000 * ph))
+                buf[i] = Math.round(v * 32767).toInt().toShort()
+            }
+            if (an.feed(buf, buf.size, now).beat) beats++
+            blk++
+        }
+        return beats
+    }
+
+    @Test fun lockedTrackerIgnoresOnsets() {
+        // one tracker beat a second, on loud blocks; block 0 is inside the debounce, so three count
+        assertEquals(3, beatsWith(0.2f, setOf(0, 44, 87, 130)))
+    }
+
+    @Test fun stalledOrUnlockedTrackerFallsBackToOnsets() {
+        val stalled = beatsWith(0.2f, setOf(0)) // onsets return after 2 s
+        assertTrue("$stalled", stalled in 3..5)
+        val unlocked = beatsWith(0f, emptySet())
+        assertTrue("$unlocked", unlocked in 6..8)
+    }
+
+    @Test fun swingFillsTheRangeOnCompressedMusic() {
+        val sw = Swing()
+        val out = (1..430).map { sw.norm(if (it / 11 % 2 == 0) 0.2f else 0.16f, it * 23L) }.drop(100) // level 0.8..1.0
+        assertTrue("${out.minOrNull()}", out.minOrNull()!! < 0.1f)
+        assertTrue("${out.maxOrNull()}", out.maxOrNull()!! > 0.9f)
+    }
+
+    @Test fun swingIsOneOnASteadyToneAndZeroInSilence() {
+        val sw = Swing()
+        var v = 0f
+        for (i in 1..100) v = sw.norm(0.3f, i * 23L)
+        assertEquals(1f, v, 0.01f)
+        assertEquals(0f, sw.norm(0f, 2323), 0f)
+        assertEquals(1f, sw.norm(0.3f, 2346), 0.01f) // the pause did not move the range
+    }
+
+    @Test fun pulseIsFullOnABeatAndFallsToTheLowPoint() {
+        val m = preset("Pulse"); val s = SyncState()
+        assertEquals(255f, syncFrame(m, s, soft.copy(beat = true), pal, 50, 1f).max(), 0.01f)
+        var c = FloatArray(3)
+        repeat(8) { c = syncFrame(m, s, soft, pal, 50, 1f) }
+        assertEquals(0.45f * 255f, c.max(), 0.5f)
+    }
+
     @Test fun builtInOrder() = assertEquals(
         listOf("Auto", "Pulse", "Kick & snare", "Sparkle", "Tempo wash", "Ember", "Spectrum", "Beat flash", "Smooth flow"),
         pickableModes(emptyList()).map { it.name },
@@ -127,32 +189,39 @@ class SyncModesTest {
         for (m in PRESETS) {
             var c = FloatArray(3)
             repeat(40) { c = syncFrame(m, SyncState(), soft.copy(bass = 1f), pal, 50, 1f) }
-            val floor = if (m.name == "Beat flash") 0.35f else 0.7f
+            val floor = when (m.name) { "Beat flash" -> 0.35f; "Ember", "Tempo wash", "Smooth flow" -> 0.55f; else -> 0.45f }
             assertEquals(m.name, floor * 255f, c.max(), 0.5f)
         }
     }
 
-    @Test fun kickAndSnareHoldTheirColours() {
+    @Test fun kickAndSnareShowPairsAndMoveOnEveryEightKicks() {
         val m = preset("Kick & snare"); val s = SyncState()
         fun f(a: Audio) = syncFrame(m, s, a, pal, 50, 1f)
-        val loud = soft.copy(level = 1f)
-        assertArrayEquals(pal[1], f(loud.copy(snare = true)), 0.01f)
-        assertArrayEquals(pal[1], f(loud), 0.01f)
+        val loud = soft.copy(swing = 1f)
+        assertArrayEquals(pal[1], f(loud.copy(snare = true)), 0.01f) // full on a hit
+        assertArrayEquals(scale(pal[1], 0.45f + 0.55f * (1f - 0.05f / 0.26f)), f(loud), 0.1f) // held, dimmer
         assertArrayEquals(pal[0], f(loud.copy(kick = true, snare = true)), 0.01f)
+        repeat(7) { assertArrayEquals(pal[0], f(loud.copy(kick = true)), 0.01f) } // kicks 2..8
+        assertArrayEquals(pal[2], f(loud.copy(kick = true)), 0.01f) // 9th: second pair
+        assertArrayEquals(pal[0], f(loud.copy(snare = true)), 0.01f) // which wraps round three colours
+        assertArrayEquals(pal[0], syncFrame(m, SyncState(), loud.copy(snare = true), listOf(pal[0]), 50, 1f), 0.01f)
     }
 
     @Test fun sparkleGlintsOnHatsButNotTooOften() {
         val m = preset("Sparkle"); val s = SyncState()
-        val loud = soft.copy(level = 1f, hat = true)
+        val loud = soft.copy(swing = 1f, hat = true)
         val glints = (1..40).count { syncFrame(m, s, loud, pal, 50, 1f)[1] > 100f } // 2 s of constant hats
         assertTrue("$glints", glints in 8..10) // 5 glints of 2 frames
-        assertArrayEquals(pal[0], syncFrame(m, SyncState(), loud.copy(hat = false), pal, 50, 1f), 0.01f)
+        assertArrayEquals(pal[0], syncFrame(m, SyncState(), loud.copy(hat = false), pal, 50, 1f), 0.1f)
+        val d = SyncState(); var c = FloatArray(3)
+        repeat(160) { c = syncFrame(m, d, loud.copy(hat = false), pal, 50, 1f) } // 8 s: on to the next colour
+        assertArrayEquals(pal[1], c, 1f)
     }
 
     @Test fun tempoWashStepsOneColourPerFourBeats() {
         fun after(bpm: Float, seconds: Int): FloatArray {
             val s = SyncState(); var c = FloatArray(3)
-            repeat(seconds * 20) { c = syncFrame(preset("Tempo wash"), s, soft.copy(level = 1f, bpm = bpm), pal, 50, 1f) }
+            repeat(seconds * 20) { c = syncFrame(preset("Tempo wash"), s, soft.copy(swing = 1f, bpm = bpm), pal, 50, 1f) }
             return c
         }
         assertArrayEquals(pal[1], after(120f, 2), 1f)
@@ -162,7 +231,7 @@ class SyncModesTest {
     @Test fun emberStaysWarmAndRisesWithVolume() {
         fun run(level: Float): FloatArray {
             val s = SyncState(); var c = FloatArray(3)
-            repeat(100) { c = syncFrame(preset("Ember"), s, soft.copy(level = level), pal, 50, 1f) }
+            repeat(100) { c = syncFrame(preset("Ember"), s, soft.copy(swing = level), pal, 50, 1f) }
             return c
         }
         val low = run(0.1f); val high = run(1f)
@@ -173,13 +242,14 @@ class SyncModesTest {
     @Test fun modeChangeCrossfadesAndADropCuts() {
         val a = SyncMode("a", From.PALETTE, Reacts.BEAT, Motion.STEP, 50)
         val b = a.copy(name = "b")
-        val loud = soft.copy(level = 1f)
+        val loud = soft.copy(swing = 1f)
         val e = SyncEngine()
         e.frame(a, loud, pal, 0, 50, 1f, false)
+        val env = 0.45f + 0.55f * 0.4f // loud, between beats
         val mid = e.frame(b, loud, pal, 1, 550, 1f, false) // half of 1.1 s
-        assertArrayEquals(mix(pal[0], pal[1], 0.5f), mid, 1f)
-        assertArrayEquals(pal[1], e.frame(b, loud, pal, 1, 600, 1f, false), 0.01f)
-        assertArrayEquals(pal[2], e.frame(a, loud, pal, 2, 50, 1f, true), 0.01f)
+        assertArrayEquals(scale(mix(pal[0], pal[1], 0.5f), env), mid, 1f)
+        assertArrayEquals(scale(pal[1], env), e.frame(b, loud, pal, 1, 600, 1f, false), 0.01f)
+        assertArrayEquals(scale(pal[2], env), e.frame(a, loud, pal, 2, 50, 1f, true), 0.01f)
     }
 
     @Test fun savedStylesWithNewBuiltInNamesAreRenamed() {

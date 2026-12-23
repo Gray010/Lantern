@@ -53,6 +53,7 @@ fun decodeMode(s: String) = s.split("|").let { SyncMode(it[0], From.valueOf(it[1
 data class Audio(
     val rms: Float, val bass: Float, val mid: Float, val treble: Float, val beat: Boolean, val level: Float = rms,
     val kick: Boolean = false, val snare: Boolean = false, val hat: Boolean = false, val bpm: Float = 0f, // band onsets; bpm 0 = unknown
+    val swing: Float = level, // loudness against the song's own recent range (see Swing), 0..1
 )
 
 // An onset in one band: well above its recent average, at most 4 a second.
@@ -82,16 +83,36 @@ class AutoGain {
     companion object { const val FLOOR = 0.02f }
 }
 
+// Where the loudness sits between the song's own recent low and high, so compressed music still moves the lights.
+// hi jumps up and releases over ~6 s, lo is the mirror image.
+class Swing {
+    private var hi = 0f
+    private var lo = 0f
+    private var last = 0L
+
+    fun norm(rms: Float, now: Long): Float {
+        val k = if (last == 0L) 0f else 1 - exp(-(now - last) / 6000f)
+        last = now
+        if (rms < QUIET) return 0f // and leave the range alone, or a pause would drag lo to zero
+        if (hi == 0f) { hi = rms; lo = rms }
+        hi = if (rms > hi) rms else hi + (rms - hi) * k
+        lo = if (rms < lo) rms else lo + (rms - lo) * k
+        val floor = min(lo, hi - 0.15f * hi) // a steady tone reads 1, not amplified noise
+        return ((rms - floor) / (hi - floor)).coerceIn(0f, 1f) * min(1f, hi / AutoGain.FLOOR) // quiet hiss stays low
+    }
+}
+
 // The sensitivity slider (1..100) is a trim of +-12 dB on top of the auto-gain.
 fun trimOf(psens: Int) = 10f.pow((psens - 50) / 50f * 12f / 20f)
 
 // Beat/tempo tracker fed the same float blocks as the Analyzer (AubioTempo is the real one; null in JVM tests).
-interface BeatTracker { fun feed(x: FloatArray): Boolean; fun bpm(): Float }
+interface BeatTracker { fun feed(x: FloatArray): Boolean; fun bpm(): Float; fun confidence(): Float } // confidence 0 = not locked
 
 private const val FRAME = 1024 // samples per analysed block
 
 class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
     private var lastBeat = 0L
+    private var lastTracked = -10_000L
     private var seen = 0L
     private var onset = false
     private val low = Rise(); private val midR = Rise(); private val high = Rise()
@@ -100,6 +121,7 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
     // 0.3 = TarsosDSP's default peak threshold; it keeps the compressed-kick test at 8 beats in 4 s (7 at 0.5, 12 at 0.2)
     private val onsets = ComplexOnsetDetector(FRAME, 0.3).also { d -> d.setHandler { _, _ -> onset = true } }
     val gain = AutoGain()
+    private val swing = Swing()
 
     // BPM from aubio, 0 until it has locked on (or when it is not available).
     fun bpm() = tempo?.bpm() ?: 0f
@@ -118,8 +140,11 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
             ev.setBytesProcessed(seen * 2) // 16-bit mono; the detector's inter-onset check reads the time stamp
             onset = false
             onsets.process(ev)
-            hit = onset
-            if (tempo?.feed(x) == true) hit = true
+            val tracked = tempo?.feed(x) == true
+            if (tracked) lastTracked = now
+            // A locked tracker alone, so stray onsets cannot mask its beats; one that stalls for 2 s falls back to onsets.
+            val locked = tempo != null && tempo.confidence() > 0f && now - lastTracked <= 2000
+            hit = tracked || (onset && !locked)
         }
         val beat = hit && now - lastBeat > 250 && r > 0.01f
         if (beat) lastBeat = now
@@ -127,7 +152,7 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
         val level = gain.norm(r, now)
         val floor = if (r > 0.01f) gain.peak * 0.15f else Float.MAX_VALUE
         val kick = low.hit(bass, floor, now); val body = midR.hit(mid, floor, now); val hat = high.hit(treble, floor, now)
-        return Audio(r, bass, mid, treble, beat, level, kick, body || hat, hat)
+        return Audio(r, bass, mid, treble, beat, level, kick, body, hat, swing = swing.norm(r, now))
     }
 
     // Amplitude of a single frequency in the block.
@@ -146,42 +171,59 @@ class SyncState {
     var quiet = 0f // seconds of silence
     var gain = 1f // 1 = normal, 0 = dark after long silence
     val bands = FloatArray(3)
-    var drum = 0 // Kick & snare: palette colour being held
+    var lvl = 0f // swing with instant attack and ~150 ms release
+    var slow = 0f // and eased ~400 ms both ways, for the gentle styles
+    var drum = 0 // Kick & snare: 0 = kick, 1 = snare
+    var kicks = 0 // Kick & snare: moves to the next colour pair every 8
     var glint = 0f // Sparkle: seconds of white left
     var sinceGlint = 1f
     var ember = 0f
 }
 
-private const val QUIET = 0.004f // rms below this counts as silence
+const val QUIET = 0.004f // rms below this counts as silence
+// Brightness floors: the low point of each envelope, 1 = full.
+private const val LOW = 0.45f // beat and volume styles
+private const val GENTLE_LOW = 0.55f // Ember, Tempo wash, drifting palette
+private const val FLASH_LOW = 0.35f // Flash motion
+private const val BEAT_LVL = 0.4f // how much loudness lifts a beat style between beats
 private val DEEP_ORANGE = rgbF(255, 60, 0)
 private val AMBER = rgbF(255, 150, 30)
 private val GLINT = rgbF(255, 255, 255)
 
-// Colour (0..255) for one frame; brightness is the strip's own setting. dtMs since the previous frame; trim scales the auto-gained level.
+// Colour (0..255) for one frame; brightness is the strip's own setting. dtMs since the previous frame; trim bends the loudness curve.
 fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: Long, trim: Float): FloatArray {
     val dt = dtMs / 1000f
     s.quiet = if (a.rms < QUIET) s.quiet + dt else 0f
     s.gain = if (s.quiet >= 2f) max(0f, s.gain - dt * 2) else 1f // fade out over 0.5 s after 2 s of silence; back at once with sound
-    val lvl = (a.level * trim).coerceIn(0f, 1f)
+    val raw = a.swing.pow(1f / trim) // sensitivity bends the curve, so it never clips
+    s.lvl = if (raw >= s.lvl) raw else s.lvl + (raw - s.lvl) * min(1f, dt / 0.15f)
+    s.slow += (raw - s.slow) * min(1f, dt / 0.4f)
+    val lvl = s.lvl
     s.flash = max(0f, s.flash - dt / (0.12f + m.speed * 0.0028f)) // linear to fully dark: 120 ms at speed 0, 400 ms at 100
-    val soft = (0.7f + 0.3f * lvl) * s.gain
+    fun onBeat() = (LOW + (1 - LOW) * max(s.flash, BEAT_LVL * lvl)) * s.gain
+    val loud = (LOW + (1 - LOW) * lvl) * s.gain
+    val gentle = (GENTLE_LOW + (1 - GENTLE_LOW) * s.slow) * s.gain
     if (m.builtin) when (m.name) {
         "Kick & snare" -> {
-            if (a.kick) s.drum = 0 else if (a.snare) s.drum = 1
-            return scale(pal[s.drum % pal.size], soft)
+            if (a.kick) { s.drum = 0; s.kicks++ } else if (a.snare) s.drum = 1
+            if (a.kick || a.snare) s.flash = 1f
+            val pair = max(0, s.kicks - 1) / 8
+            return scale(pal[(2 * pair + s.drum) % pal.size], onBeat())
         }
         "Sparkle" -> {
             s.glint = max(0f, s.glint - dt); s.sinceGlint += dt
             if (a.hat && s.sinceGlint >= 0.4f) { s.glint = 0.1f; s.sinceGlint = 0f } // at most 2.5 glints a second
-            return if (s.glint > 0f) scale(mix(pal[0], GLINT, 0.8f), s.gain) else scale(pal[0], soft)
+            s.target += dt / 8f // one colour per 8 s
+            val c = cyc(pal, s.target)
+            return if (s.glint > 0f) scale(mix(c, GLINT, 0.8f), s.gain) else scale(c, loud)
         }
         "Tempo wash" -> {
             s.target += dt * (if (a.bpm in 40f..220f) a.bpm else 90f) / 240f // one colour per 4 beats
-            return scale(cyc(pal, s.target), soft)
+            return scale(cyc(pal, s.target), gentle)
         }
         "Ember" -> {
             s.ember += (lvl - s.ember) * min(1f, dt * 1.5f)
-            return scale(mix(DEEP_ORANGE, AMBER, s.ember), (0.7f + 0.3f * s.ember) * s.gain)
+            return scale(mix(DEEP_ORANGE, AMBER, s.ember), gentle)
         }
     }
     if (m.reacts == Reacts.BEAT) {
@@ -192,7 +234,12 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
     }
     val ease = min(1f, dt * (1 + m.speed / 10f))
     s.phase += (s.target - s.phase) * ease
-    val env = if (m.motion == Motion.FLASH) 0.35f + 0.65f * s.flash else 0.7f + 0.3f * lvl
+    val env = when {
+        m.motion == Motion.FLASH -> (FLASH_LOW + (1 - FLASH_LOW) * s.flash) * s.gain
+        m.reacts == Reacts.BEAT -> onBeat()
+        m.from == From.PALETTE && m.motion == Motion.DRIFT -> gentle
+        else -> loud
+    }
     val base = if (m.from == From.SPECTRUM) {
         val k = if (m.motion == Motion.DRIFT) ease else 1f
         s.bands[0] += (a.bass - s.bands[0]) * k; s.bands[1] += (a.mid - s.bands[1]) * k; s.bands[2] += (a.treble - s.bands[2]) * k
@@ -200,7 +247,7 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
         FloatArray(3) { s.bands[it] / mx * 255f } // strongest band at full, others relative
     } else if (m.motion == Motion.DRIFT) cyc(pal, s.phase)
     else pal[Math.floorMod(floor(s.target).toInt(), pal.size)]
-    return scale(base, env * s.gain)
+    return scale(base, env)
 }
 
 const val CROSSFADE_S = 1.1f
@@ -219,7 +266,7 @@ class SyncEngine {
         val prev = mode
         if (prev != null && prev.name != m.name) {
             old = if (cut) null else Triple(prev, state, off)
-            state = SyncState().also { it.quiet = state.quiet; it.gain = state.gain }
+            state = SyncState().also { it.quiet = state.quiet; it.gain = state.gain; it.lvl = state.lvl; it.slow = state.slow }
             fade = 0f
         }
         mode = m; off = offset

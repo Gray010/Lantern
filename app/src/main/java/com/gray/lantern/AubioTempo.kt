@@ -11,7 +11,7 @@ class AubioTempo private constructor(rate: Int) : BeatTracker {
 
     override fun feed(x: FloatArray) = nFeed(h, x)
     override fun bpm() = nBpm(h)
-    fun confidence() = nConfidence(h)
+    override fun confidence() = nConfidence(h)
     fun close() = nClose(h)
 
     companion object {

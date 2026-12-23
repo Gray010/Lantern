@@ -74,13 +74,44 @@ class SmartTest {
         assertTrue(dj.style in SUITED.getValue(Section.CALM))
     }
 
-    @Test fun autoNeverRepeatsTheLastTwoAndCapsAt28Seconds() {
+    @Test fun autoNeverRepeatsTheLastStyleAndCapsAt16Seconds() {
         for (beats in listOf(true, false)) {
             val c = play(AutoDj(Random(3)), 0, 600_000, beats) { 0.3f }
-            assertTrue(c.size >= 21)
-            c.zipWithNext { a, b -> assertTrue("${b.first - a.first}", b.first - a.first <= 28_000) }
-            c.windowed(3).forEach { w -> assertEquals(3, w.map { it.second }.toSet().size) }
+            assertTrue(c.size >= 37)
+            c.zipWithNext { a, b -> assertTrue("${b.first - a.first}", b.first - a.first <= 16_000) }
+            c.zipWithNext { a, b -> assertTrue(a.second != b.second) }
         }
+    }
+
+    @Test fun grooveOrderIsNotAFixedCycle() {
+        val s = play(AutoDj(Random(3)), 0, 600_000) { 0.3f }.map { it.second }
+        assertTrue(s.windowed(3).any { it[0] == it[2] }) // a fixed 3-cycle never goes A B A
+    }
+
+    @Test fun steadyLoudnessStaysGroove() {
+        val dj = AutoDj(Random(6))
+        for (t in 0L until 60_000 step 50) {
+            dj.feed(t, 0.3f, t % 500 == 0L, false)
+            assertEquals(Section.GROOVE, dj.section)
+        }
+    }
+
+    @Test fun aQuarterLouderIsAPeak() {
+        val dj = AutoDj(Random(7))
+        play(dj, 0, 20_000) { 0.3f }
+        play(dj, 20_000, 5000) { 0.375f }
+        assertEquals(Section.PEAK, dj.section)
+        assertTrue(dj.style in SUITED.getValue(Section.PEAK))
+    }
+
+    @Test fun peakAfterADropEndsWhenTheMusicComesBackDown() {
+        val dj = AutoDj(Random(8))
+        play(dj, 0, 10_000) { 0.3f }
+        dj.feed(10_000, 0.5f, true, true)
+        play(dj, 10_050, 5000) { 0.5f }
+        assertEquals(Section.PEAK, dj.section)
+        play(dj, 15_050, 4000) { 0.3f }
+        assertEquals(Section.GROOVE, dj.section)
     }
 
     @Test fun autoChangesOnABeat() {

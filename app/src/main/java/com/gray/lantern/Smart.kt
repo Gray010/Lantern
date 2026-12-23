@@ -45,74 +45,100 @@ enum class Section(val label: String) { CALM("calm part"), GROOVE("groove"), BUI
 
 val SUITED = mapOf(
     Section.CALM to listOf("Ember", "Smooth flow", "Tempo wash"),
-    Section.GROOVE to listOf("Pulse", "Kick & snare", "Spectrum"),
+    Section.GROOVE to listOf("Pulse", "Spectrum", "Sparkle"),
     Section.BUILD to listOf("Sparkle", "Tempo wash"),
-    Section.PEAK to listOf("Beat flash", "Kick & snare", "Pulse"),
+    Section.PEAK to listOf("Beat flash", "Kick & snare"),
 )
 
-// The Auto mode: compares the last ~2 s of loudness with the last ~12 s and picks a suited preset.
+// The Auto mode: compares the last ~2 s of loudness with the last ~20 s and picks a suited preset.
 class AutoDj(private val rnd: Random = Random.Default) {
     var style = "Pulse"; private set
     var section = Section.GROOVE; private set
     var changes = 0; private set
     var cut = false; private set // the last change was a drop: no crossfade
-    private val loud = ArrayDeque<Pair<Long, Float>>() // (time, rms), 12 s
+    private val bins = ArrayDeque<Float>() // mean rms per 250 ms, newest last, 20 s
+    private var acc = 0f; private var n = 0; private var binStart = 0L
     private val beats = ArrayDeque<Long>() // last 4 s
     private var start = -1L
     private var since = 0L
+    private var shown = Section.GROOVE // the section the current style was picked in
     private var candidate = Section.GROOVE
     private var candidateAt = 0L
     private var buildAt = 0L
+    private var peakAt = 0L
+    private var noPeakUntil = 0L
     private var peakRef = 0f
-    private var recent = listOf<String>()
+    private var dropAt = -1L // a drop whose peak loudness is still being measured
 
-    fun feed(now: Long, rms: Float, beat: Boolean, drop: Boolean) {
-        if (start < 0) start = now
-        loud.addLast(now to rms)
-        while (loud.first().first < now - 12_000) loud.removeFirst()
+    fun feed(now: Long, rms: Float, beat: Boolean, drop: Boolean, bpm: Float = 0f) {
+        if (start < 0) { start = now; binStart = now }
+        acc += rms; n++
+        val binDone = now - binStart >= 250
+        if (binDone) {
+            bins.addLast(acc / n); if (bins.size > 80) bins.removeFirst()
+            acc = 0f; n = 0; binStart = now
+        }
         if (beat) beats.addLast(now)
         while (beats.isNotEmpty() && beats.first() < now - 4000) beats.removeFirst()
         if (drop) {
-            section = Section.PEAK; candidate = Section.PEAK; candidateAt = now; peakRef = 0f
+            section = Section.PEAK; candidate = Section.PEAK; candidateAt = now; peakAt = now; noPeakUntil = 0; dropAt = now
             change(now, true)
             return
         }
-        val seen = classify(now)
-        if (seen != candidate) { candidate = seen; candidateAt = now }
-        if (seen != section && now - candidateAt >= 750) { section = seen; if (seen == Section.BUILD) buildAt = now }
-        // 27 s leaves 1 s to find a beat, so no style lasts over 28 s
-        val due = changes == 0 || now - since >= 27_000 || (style !in SUITED.getValue(section) && now - since >= 4000)
-        if (due && (beat || now - (beats.lastOrNull() ?: start) >= 1000)) change(now, false)
+        if (binDone) {
+            if (dropAt >= 0 && now - dropAt >= 2000) { peakRef = mean(0, 8) ?: 0f; dropAt = -1 } // the 2 s after the drop
+            val seen = classify(now)
+            if (seen != candidate) { candidate = seen; candidateAt = now }
+            if (seen != section && now - candidateAt >= 750) {
+                section = seen
+                if (seen == Section.BUILD) buildAt = now
+                if (seen == Section.PEAK) { peakAt = now; peakRef = mean(0, 8) ?: 0f; dropAt = -1 }
+            }
+        }
+        // 32 beats per style, or right after the section changes. 15 s + 1 s to find a beat: never over 16 s.
+        val wait = when {
+            section == shown -> if (bpm > 0f) (32 * 60_000 / bpm).toLong().coerceIn(8_000L, 15_000L) else 12_000L
+            section == Section.PEAK -> 1000L
+            else -> 2000L
+        }
+        if ((changes == 0 || now - since >= wait) && (beat || now - (beats.lastOrNull() ?: start) >= 1000)) change(now, false)
     }
 
     // 0..1 through a build-up (about 8 s), null outside one.
     fun climb(now: Long) = if (section == Section.BUILD) ((now - buildAt) / 8000f).coerceIn(0f, 1f) else null
 
+    // Mean of [len] bins ending [ago] bins back, null if there is nothing that old.
+    private fun mean(ago: Int, len: Int): Float? {
+        val to = bins.size - ago
+        if (to <= 0) return null
+        val from = max(0, to - len)
+        var s = 0f
+        for (i in from until to) s += bins[i]
+        return s / (to - from)
+    }
+
     private fun classify(now: Long): Section {
-        if (now - start < 2000) return Section.GROOVE
-        fun mean(from: Int, to: Int): Float? {
-            var s = 0f; var n = 0
-            for ((t, v) in loud) if (t > now - to && t <= now - from) { s += v; n++ }
-            return if (n == 0) null else s / n
-        }
-        val short = mean(0, 2000) ?: return Section.GROOVE
-        val long = mean(0, 12_000) ?: return Section.GROOVE
-        val before = mean(2000, 4000)
-        val earlier = mean(4000, 6000)
-        if (short < 0.65f * long || beats.isEmpty()) return Section.CALM
+        if (bins.size < 8) return Section.GROOVE
+        val short = mean(0, 8)!! // last 2 s
+        val before = mean(8, 8)
+        val earlier = mean(16, 8)
+        val loud = bins.filter { it >= QUIET }.sorted()
+        val median = if (loud.isEmpty()) 0f else loud[loud.size / 2]
+        if (beats.isEmpty() || short < 0.75f * median) return Section.CALM
+        if (section == Section.PEAK && now - peakAt >= 45_000) noPeakUntil = now + 10_000 // had its turn: stay out a while
+        val peakOk = now >= noPeakUntil
+        if (section == Section.PEAK && peakOk && (dropAt >= 0 || short >= peakRef * 0.9f)) return Section.PEAK
+        val rising = mean(0, 4)!! > mean(4, 4)!! * 1.04f
         val jump = before != null && short > before * 1.4f
-        if (before != null && earlier != null && !jump && short > before * 1.06f && before > earlier * 1.06f) return Section.BUILD
-        if (jump && short > long * 1.15f) { peakRef = short; return Section.PEAK }
-        if (section == Section.PEAK && short >= peakRef * 0.9f) return Section.PEAK
+        if (rising && !jump && before != null && earlier != null && short > before * 1.06f && before > earlier * 1.06f) return Section.BUILD
+        if (peakOk && (!rising || jump) && short > median * 1.15f) return Section.PEAK
         return Section.GROOVE
     }
 
     private fun change(now: Long, drop: Boolean) {
-        var pool = SUITED.getValue(section) - recent.toSet()
-        if (pool.isEmpty()) pool = PRESETS.map { it.name } - recent.toSet()
+        val pool = SUITED.getValue(section) - style // never the same style twice running
         style = pool[rnd.nextInt(pool.size)]
-        recent = (recent + style).takeLast(2)
-        since = now; changes++; cut = drop
+        shown = section; since = now; changes++; cut = drop
     }
 }
 

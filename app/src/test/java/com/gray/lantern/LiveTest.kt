@@ -13,6 +13,12 @@ class LiveTest {
         assertEquals(0, bpmOf(listOf(0L, 100, 200, 300, 400))) // faster than 220 BPM is noise
     }
 
+    @Test fun pacerAveragesTwentySendsASecondOnAudioBlocks() {
+        val p = Pacer(50)
+        val sends = (0 until 431).count { p.ready(100_000 + it * 1024L * 1000 / 44100) } // ~10 s of 23 ms blocks
+        assertTrue("$sends", sends / 10 in 19..21)
+    }
+
     @Test fun fakeSourceBeatsTwiceASecond() {
         var beats = 0
         for (ms in 50L..4000L step 50) if (fakeAudio(ms, ms - 50).beat) beats++
