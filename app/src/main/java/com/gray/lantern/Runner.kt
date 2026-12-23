@@ -45,6 +45,8 @@ private val WHITE = floatArrayOf(255f, 255f, 255f)
 @SuppressLint("MissingPermission") // callers check RECORD_AUDIO first
 class Runner(private val app: Application, private val ble: Ble, private val store: Store) {
     var running by mutableStateOf<String?>(null); private set // a mode name, MIC, or null
+    // The exact pattern number playing on the controller. Not part of [running]: the phone does no work for it.
+    var pattern by mutableStateOf<Int?>(store.pattern.takeIf { findPattern(it) != null }); private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
@@ -102,9 +104,28 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     fun connectAndStartMode(name: String) { pendingMode = name; ble.connect() }
 
+    private fun keep(id: Int?) { pattern = id; store.pattern = id ?: -1 }
+
+    private fun sendPattern(id: Int, p: Pattern) {
+        light = packRgb(patternStripes(p)[0])
+        // "c" on purpose: colour and pattern replace each other in the queue, so the last tap wins
+        ble.send("c", Cmd.effect(id))
+    }
+
+    // No brightness or speed after it: patterns did not play when speed followed straight on.
+    fun playPattern(id: Int) {
+        val p = findPattern(id) ?: return
+        if (running != null) stop() // not for another pattern: stop() would flash the saved colour
+        keep(id)
+        if (!powered) setPower(true)
+        sendPattern(id, p)
+    }
+
     // After a restore: re-read everything cached from the store and put the saved colour back.
     fun reload() {
+        val saved = store.pattern // read first: stop() clears it
         stop(); pendingPower = null; pendingMode = null
+        keep(saved.takeIf { findPattern(it) != null })
         bright = store.bright; palette = store.syncPal
         syncMode = pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0]
         useArt(store.artPal); refreshPal()
@@ -124,8 +145,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         if (on) (app as LanternApp).art.start() else { (app as LanternApp).art.stop(); art = null; refreshPal() }
     }
 
-    // What a scene should remember: "" (static colour), "evening:Candle" or "sync:Pulse".
-    fun modeId() = when (val r = running) { null, SCREEN -> ""; MIC -> "sync:${syncMode.name}"; else -> "evening:$r" }
+    // What a scene should remember: "" (static colour), "evening:Candle", "sync:Pulse" or "pattern:39".
+    fun modeId() = when (val r = running) { null -> pattern?.let { "pattern:$it" } ?: ""; SCREEN -> ""; MIC -> "sync:${syncMode.name}"; else -> "evening:$r" }
 
     // Previous/next mode from the notification: sync modes switch live, evening modes restart.
     fun cycle(d: Int) {
@@ -137,9 +158,16 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         } else if (r != null && r != SCREEN) startMode(MODES[Math.floorMod(MODES.indexOf(r) + d, MODES.size)])
     }
 
-    // Put the strip back to the user's saved static colour and brightness.
+    // Put the strip back to the user's pattern or saved static colour, and brightness.
     fun sendSaved() {
         last = -1
+        val id = pattern
+        val p = id?.let(::findPattern)
+        if (id != null && p != null) {
+            ble.send("b", Cmd.bright(store.bright))
+            sendPattern(id, p)
+            return
+        }
         val c = rgbOf(store.color)
         light = packRgb(c)
         ble.send("c", Cmd.color(c[0].toInt(), c[1].toInt(), c[2].toInt()))
@@ -159,6 +187,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     private fun begin(name: String, body: suspend CoroutineScope.() -> Unit, io: Boolean = false) {
         job?.cancel()
+        keep(null)
         running = name; last = -1
         if (!powered) setPower(true)
         ble.send("b", Cmd.bright(store.bright))
@@ -171,7 +200,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     fun stop() {
         job?.cancel(); job = null
         wake.release(); ble.fast(false)
-        if (running != null) {
+        if (running != null || pattern != null) {
+            keep(null) // before sendSaved(), so it sends the colour
             running = null; live = LiveState(); autoName = ""; autoStarted = false; phoneSource = false
             app.stopService(Intent(app, LanternService::class.java))
             sendSaved()

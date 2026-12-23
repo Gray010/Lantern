@@ -174,7 +174,7 @@ fun effectStripes(name: String, fade: List<FloatArray>, color: FloatArray): List
 
 // What the light is showing right now, for titles and the glow view.
 fun nowName(runner: Runner, store: Store): String = when (val r = runner.running) {
-    null -> store.presets.firstOrNull { it.second.equals(store.color, true) }?.first ?: "Custom colour"
+    null -> runner.pattern?.let { findPattern(it)?.name } ?: store.presets.firstOrNull { it.second.equals(store.color, true) }?.first ?: "Custom colour"
     MIC -> if (runner.syncMode.name == AUTO.name) runner.autoName.ifEmpty { AUTO.name } else runner.syncMode.name
     SCREEN -> "Screen colour"
     else -> r

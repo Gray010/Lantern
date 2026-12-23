@@ -51,6 +51,7 @@ class Store(private val p: SharedPreferences) {
     var color: String get() = p.getString("color", null) ?: "#ff8a3d"; set(v) = p.edit().putString("color", v).apply()
     var bright: Int get() = p.getInt("bright", 80); set(v) = p.edit().putInt("bright", v).apply()
     var fx: Int get() = p.getInt("fx", 39); set(v) = p.edit().putInt("fx", v).apply()
+    var pattern: Int get() = p.getInt("pattern", -1); set(v) = p.edit().putInt("pattern", v).apply() // controller pattern playing, -1 = none
     var fspeed: Int get() = p.getInt("fspeed", 50); set(v) = p.edit().putInt("fspeed", v).apply()
     var csens: Int get() = p.getInt("csens", 50); set(v) = p.edit().putInt("csens", v).apply()
     var mspeed: Int get() = p.getInt("mspeed", 40); set(v) = p.edit().putInt("mspeed", v).apply()
@@ -92,7 +93,7 @@ class Store(private val p: SharedPreferences) {
     var drops: Boolean get() = p.getBoolean("drops", false); set(v) = p.edit().putBoolean("drops", v).apply()
     var autoSync: Boolean get() = p.getBoolean("autoSync", false); set(v) = p.edit().putBoolean("autoSync", v).apply()
     var artPal: Boolean get() = p.getBoolean("artPal", false); set(v) = p.edit().putBoolean("artPal", v).apply()
-    var scenes: List<Scene> // one per line: name|colour|brightness|mode ("", "evening:Candle" or "sync:Pulse")
+    var scenes: List<Scene> // one per line: name|colour|brightness|mode ("", "evening:Candle", "sync:Pulse" or "pattern:39")
         get() = runCatching { (p.getString("scenes", "") ?: "").lines().filter { it.isNotBlank() }.map { l -> l.split("|").let { Scene(it[0], it[1], it[2].toInt(), it[3]) } } }.getOrDefault(emptyList())
         set(v) = p.edit().putString("scenes", v.joinToString("\n") { "${it.name}|${it.color}|${it.bright}|${it.mode}" }).apply()
     var syncSel: String get() = p.getString("syncSel", null) ?: "Pulse"; set(v) = p.edit().putString("syncSel", v).apply()

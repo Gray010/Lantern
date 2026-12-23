@@ -31,7 +31,7 @@ fun GlowScreen(runner: Runner, store: Store, onClose: () -> Unit) {
             runner.live.bpm.takeIf { it > 0 }?.let { "$it BPM" },
         ).joinToString(", ")
         SCREEN -> "Screen sync"
-        null -> "Static colour"
+        null -> if (runner.pattern != null) "Controller pattern" else "Static colour"
         else -> "Evening effect"
     }
     Box(
@@ -50,7 +50,7 @@ fun GlowScreen(runner: Runner, store: Store, onClose: () -> Unit) {
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(MARGIN),
             Arrangement.spacedBy(24.dp), Alignment.CenterHorizontally,
         ) {
-            if (runner.running != null) Btn("Stop", { runner.stop() }, Modifier.size(104.dp))
+            if (runner.running != null || runner.pattern != null) Btn("Stop", { runner.stop() }, Modifier.size(104.dp))
             Box(Modifier.heightIn(min = 48.dp).press(onClose), Alignment.Center) { T("Swipe down to close", 13) }
         }
     }

@@ -18,6 +18,19 @@ class QueueTest {
         assertNull(q.next())
     }
 
+    // colour and pattern share "c", so only the last tap is written
+    @Test fun patternReplacesQueuedColour() {
+        val q = WriteQueue()
+        q.add("x", b(0)); q.next() // a write in flight
+        q.add("c", b(1)); q.add("b", b(2)); q.add("c", b(3))
+        q.done(true)
+        assertArrayEquals(b(3), q.next())
+        q.done(true)
+        assertArrayEquals(b(2), q.next())
+        q.done(true)
+        assertNull(q.next())
+    }
+
     @Test fun retriesOnceThenDrops() {
         val q = WriteQueue()
         q.add("c", b(1))
