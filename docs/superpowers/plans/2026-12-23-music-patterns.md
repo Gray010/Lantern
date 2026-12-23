@@ -22,7 +22,7 @@
 
 ## Before starting
 
-**Blocked.** The first memory check came back "still dim"; the deciding test in the spec is pending. Bright: build as written. Dim: remove the beat pulse from the spec and this plan first.
+Nothing is open. Gray skipped the deciding memory test; build as written (reason in the spec).
 
 ## Review Focus
 
