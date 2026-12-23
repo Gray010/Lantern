@@ -324,8 +324,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val pat = sm.name == PATTERN_STYLE.name
                     if (drop && store.drops && !pat) burstUntil = now + 600 // white burst on the drop; a colour would end a pattern
                     val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
-                    if (auto) dj.feed(now, a.rms, a.beat, drop, bpm)
-                    if (pat) { pdj.feed(now, a.rms, a.beat, drop, bpm); if (drop) beat = true } // a drop is a full-brightness hit
+                    if (auto) dj.feed(now, a.rms, a.beat, drop, bpm, a.kick)
+                    if (pat) { pdj.feed(now, a.rms, a.beat, drop, bpm, a.kick); if (drop) beat = true } // a drop is a full-brightness hit
                     if (!pacer.ready(now)) continue
                     val dt = (now - lastSend).coerceAtMost(100); lastSend = now
                     val trim = trimOf(store.psens)

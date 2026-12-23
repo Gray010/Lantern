@@ -69,6 +69,8 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
     private val bins = ArrayDeque<Float>() // mean rms per 250 ms, newest last, 20 s
     private var acc = 0f; private var n = 0; private var binStart = 0L
     private val beats = ArrayDeque<Long>() // last 4 s
+    private val kicks = ArrayDeque<Long>() // last 4 s
+    private var steadyUntil = -1L // kicks evenly spaced until here
     private var start = -1L
     private var since = 0L
     private var shown = Section.GROOVE // the section the current style was picked in
@@ -80,7 +82,7 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
     private var peakRef = 0f
     private var dropAt = -1L // a drop whose peak loudness is still being measured
 
-    fun feed(now: Long, rms: Float, beat: Boolean, drop: Boolean, bpm: Float = 0f) {
+    fun feed(now: Long, rms: Float, beat: Boolean, drop: Boolean, bpm: Float = 0f, kick: Boolean = false) {
         if (start < 0) { start = now; binStart = now }
         acc += rms; n++
         val binDone = now - binStart >= 250
@@ -90,6 +92,13 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
         }
         if (beat) beats.addLast(now)
         while (beats.isNotEmpty() && beats.first() < now - 4000) beats.removeFirst()
+        if (kick) kicks.addLast(now)
+        while (kicks.isNotEmpty() && kicks.first() < now - 4000) kicks.removeFirst()
+        if (kick && kicks.size >= 7) {
+            val gaps = kicks.zipWithNext { a, b -> b - a }.sorted()
+            val mid = gaps[gaps.size / 2]
+            if (gaps.count { abs(it - mid) <= mid * 0.15 } >= gaps.size * 0.7) steadyUntil = now + 2500
+        }
         if (drop) {
             section = Section.PEAK; candidate = Section.PEAK; candidateAt = now; peakAt = now; noPeakUntil = 0; dropAt = now
             change(now, true)
@@ -135,12 +144,15 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
         val loud = bins.filter { it >= QUIET }.sorted()
         val median = if (loud.isEmpty()) 0f else loud[loud.size / 2]
         if (beats.isEmpty() || short < 0.75f * median) return Section.CALM
-        if (section == Section.PEAK && now - peakAt >= 45_000) noPeakUntil = now + 10_000 // had its turn: stay out a while
+        val steady = now < steadyUntil
+        if (steady) peakRef = Float.MAX_VALUE // so the hold below cannot keep the peak once the kicks stop
+        if (!steady && section == Section.PEAK && now - peakAt >= 45_000) noPeakUntil = now + 10_000 // had its turn: stay out a while
         val peakOk = now >= noPeakUntil
         if (section == Section.PEAK && peakOk && (dropAt >= 0 || short >= peakRef * 0.9f)) return Section.PEAK
         val rising = mean(0, 4)!! > mean(4, 4)!! * 1.04f
         val jump = before != null && short > before * 1.4f
         if (rising && !jump && before != null && earlier != null && short > before * 1.06f && before > earlier * 1.06f) return Section.BUILD
+        if (steady) return Section.PEAK
         if (peakOk && (!rising || jump) && short > median * 1.15f) return Section.PEAK
         return Section.GROOVE
     }

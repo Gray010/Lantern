@@ -130,6 +130,23 @@ class SmartTest {
         assertTrue(dj.style in SUITED.getValue(Section.PEAK))
     }
 
+    // 12 s with kicks where [kick] says, then 8 s without; loudness never changes. Returns the section at 12 s and at 20 s.
+    private fun kicks(kick: (Long) -> Boolean): Pair<Section, Section> {
+        val dj = AutoDj(Random(6)); var mid = Section.CALM
+        for (t in 0L until 20_000L step 50) {
+            if (t == 12_000L) mid = dj.section
+            dj.feed(t, 0.3f, t % 500 == 0L, false, kick = t < 12_000 && kick(t))
+        }
+        return mid to dj.section
+    }
+
+    @Test fun steadyKicksArePeakUntilTheyStop() = assertEquals(Section.PEAK to Section.GROOVE, kicks { it % 450 == 0L })
+
+    @Test fun unevenOrSlowKicksAreNotPeak() {
+        assertEquals(Section.GROOVE, kicks { it % 900 == 0L || it % 900 == 300L }.first)
+        assertEquals(Section.GROOVE, kicks { it % 900 == 0L }.first)
+    }
+
     @Test fun hsvRoundTrip() {
         assertEquals(0xFF0000, hsvToRgb(0f, 1f, 1f))
         assertEquals(0x00FF00, hsvToRgb(120f, 1f, 1f))
