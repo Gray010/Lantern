@@ -22,7 +22,7 @@
 
 ## Before starting
 
-The spec's memory check needs a result. "Saves brightness" changes the brightness rule: update the spec and this plan first.
+**Blocked.** The first memory check came back "still dim"; the deciding test in the spec is pending. Bright: build as written. Dim: remove the beat pulse from the spec and this plan first.
 
 ## Review Focus
 

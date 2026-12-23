@@ -63,4 +63,7 @@ Changes with the song      (or the locked pattern's name)
 - 400 ms is long enough for every pattern to start.
 - Beat-rate brightness changes look smooth on a moving pattern. (The slider test looked fine.)
 - A higher speed number means faster.
-- **Whether the controller saves brightness to its own memory on every change.** If it does, beat-rate writes could wear that memory over time. Check before the build: set brightness to 20%, wait 10 s, unplug the strip, plug it back in without opening Lantern. Back at 20% means it saves, and brightness should then change only on beats and at a lower rate, which changes the plan. Result: **pending**.
+- **Whether the controller saves brightness to its own memory on every change.** If it does, beat-rate writes could wear that memory over time. Check before the build: set brightness to 20%, wait 10 s, unplug the strip, plug it back in without opening Lantern. Result, 2026-12-23: **still dim**, so it seems to save. Two gaps: Lantern may have reconnected in the background and sent 20% again, and the 10 s wait can't tell "saves every change" from "saves once things settle".
+- **Deciding test (pending):** set 100%, wait 10 s, set 20%, unplug within a second, turn the phone's Bluetooth off, plug back in.
+  - Bright: a quick change isn't saved, so streaming brightness is reasonable. The design stands.
+  - Dim: it saves at once. Then drop the beat pulse (patterns and speed only), and look at the existing music sync and evening effects too: they already send colour 10-20 times a second. Pulsing "only on beats" would not fix this: it is still about 4 writes a second at 120 BPM.
