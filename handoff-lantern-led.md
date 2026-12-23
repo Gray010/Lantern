@@ -131,7 +131,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Clock sync | `7E0783HHMMSSWDFFEF` | capture, not needed |
 
 - Effect IDs: Water 1–3 = 0x27–0x29 (39–41); 0x90 (144) probably Curtain 1, unconfirmed.
-- Pattern numbers 0x00–0xD4 with names: table in `docs/superpowers/plans/2026-12-23-pattern-library.md` (from lotus-lamp-rs, MIT; built against a MELK-OA10, **not yet checked on Gray's strip**). There 0x90 is "W-R-W Flow Back", not Curtain 1.
+- Pattern numbers 0x00–0xD4 with names: table in `docs/superpowers/plans/2026-12-23-pattern-library.md` (from lotus-lamp-rs, MIT; built against a MELK-OA10, Gray confirmed 30 blue, 28 green, 26 red on his strip 2026-12-23; the brightness slider dims 39). There 0x90 is "W-R-W Flow Back", not Curtain 1.
 - Never send command byte `0x87` (factory reset) or `0x24` (protect code): lotus-lamp-rs warning.
 - Capture colour examples: `7E070503FFFC0D10EF`, `7E070503FF00FF20EF`.
 - Send-rate test: "20/s for 10 s: asked 179, written 179, confirmed 179, failed 0, avg 4 ms".
@@ -157,11 +157,11 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | `docs/protocol.md` | done | main | update with new findings |
 | Old web page `index.html` | retired | not in repo | mode maths ported to `Modes.kt`/`Runner.kt` |
 | Effect ID map | not started | — | use Tests tab explorer |
-| Pattern library | design approved, plan written, **not built** | `docs/superpowers/specs/2026-12-23-pattern-library-design.md`, plan of the same name; branch `claude/gifted-knuth-9z2syv` | waits for the colour check (Lab effects 30, 28, 26) and Gray's go |
+| Pattern library | design approved, plan written, **not built** | `docs/superpowers/specs/2026-12-23-pattern-library-design.md`, plan of the same name; branch `claude/gifted-knuth-9z2syv` | colour check passed (names match the strip); plan approved; waits for Gray's go to build |
 | Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
-- **Pattern library (2026-12-23):** get Gray's colour check result, then his go, then a Sonnet subagent builds the plan. After that: discuss patterns with music (his question; routes are in the design doc).
+- **Pattern library (2026-12-23):** get Gray's go, then a Sonnet subagent builds the plan. After that: discuss patterns with music (his question; routes are in the design doc).
 0. Gray installs the v4.0 release APK and checks: strip brightness in sync, the four new styles, Auto (changes, drop cut), and every screen's layout on the Samsung.
 1. **Next action:** Gray installs the latest release APK and tests: evening modes with screen off (no freezing), pairing dialog + saved strip, connect on open, Bluetooth off/on auto-reconnect, idle disconnect + QS tile toggle, music/screen sync latency; collect bugs one at a time before any fix build.
 2. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
@@ -169,7 +169,6 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 4. Map effect IDs 0–255, confirm 144; read the Pixels setting.
 
 ## 12. Open questions ⚠️
-- Lab effects 30, 28, 26: which colours does the strip show? (official names: blue, green, red)
 - Which flagged features (Next steps 2) to remove?
 - Did 07/10 vs 00/00 mixes look different in the Colour lab? (Gray said "Everything works"; app stays on 00/00.)
 - Pixels setting value (not yet read).

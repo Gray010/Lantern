@@ -48,7 +48,7 @@ Gray asked for per-LED control. This controller almost certainly can't do it (ev
 - Same project: "Per-pixel control is not available"; DIY commands `0x32`–`0x34`, `0x39`, `0x40`, `0x58` had no effect. It does not say how that was tested.
 - The source calls 0xB2 and 0xB4 by names that don't match their forward halves (0xB1, 0xB3). We use the forward names; unconfirmed on the strip.
 
-## Must be known before the build
+## Colour check (done)
 **Colour check.** The strip's pins are rotated (GBR), so named colours may be rotated too. Gray plays 30, 28 and 26 in Lab's effect explorer.
 
 | Number | Official name | If names are right | If rotated like our pins |
@@ -57,10 +57,10 @@ Gray asked for per-LED control. This controller almost certainly can't do it (ev
 | 28 | Green tail back | green | blue |
 | 26 | Red tail back | red | green |
 
-Any other result: stop and work it out first. Result: **pending**.
+Result, 2026-12-23: **names are right**. Gray saw blue, green and red, so the official names and colours are used as they are.
 
 ## Unverified, check on the strip after the build
-- Speed and brightness affect patterns.
+- Speed affects patterns. (Brightness does: Gray saw pattern 39 dim with the Home slider, 2026-12-23.)
 - A pattern keeps running after Bluetooth disconnects.
 - A pattern comes back after power off and on.
 - A pattern still plays when brightness is sent just before it (reconnect does this).
@@ -68,6 +68,6 @@ Any other result: stop and work it out first. Result: **pending**.
 ## Follow-up: patterns with music
 Possible routes, neither designed yet:
 1. The controller's own mic effects (`Cmd.micFx`, 0x80–0x87): they react to sound through the controller's microphone, with no phone audio.
-2. Lantern plays a pattern and drives brightness on beats, speed with energy, and a new pattern on section changes or drops. Depends on the first check above, and on brightness changes not restarting the pattern.
+2. Lantern plays a pattern and drives brightness on beats, speed with energy, and a new pattern on section changes or drops. Brightness is confirmed to dim pattern 39 (2026-12-23); fast beat-rate changes and speed are still untested.
 
 The pattern's movement itself can't be locked to the beat, and its colours can't follow the sync palette.

@@ -22,7 +22,7 @@
 
 ## Before starting
 
-The spec's colour check must have a result. If it is "rotated", Task 1 uses the rotated `COLOURS` map given there. If it is still pending, stop.
+The colour check is done: the official names match the strip (2026-12-23). Nothing else is open; only Gray's go is needed.
 
 ## Review Focus
 
@@ -115,8 +115,7 @@ singles("More", 0xD4, "energy", "7")
 - `dots` works like `pairs`; name = `Red dot in white`, or `7-colour in red` when the first letter is `7`. `GR` and `CY` occur twice: the 0xA9 and 0xAD ones get ` 2` on the end.
 - `fadeTo` works like `pairs`; name = `6-colour to red`; cols = `7` + the letter.
 - `patternStripes`: one stripe per letter, `7` expands to `RYGCBPW`; a dot pattern shows background, dot, background.
-- `COLOURS` maps each letter to its word and RGB. Names right: R red 255,0,0 · G green 0,255,0 · B blue 0,0,255 · Y yellow 255,255,0 · C cyan 0,255,255 · P purple 255,0,255 · W white 255,255,255.
-- **Rotated:** the letters keep their meaning in the table above, but the map becomes R→green, G→blue, B→red, Y→cyan, C→purple, P→yellow, W→white (words and RGB). Add a one-line comment saying why. No test above names a rotated colour, so the tests stay as they are.
+- `COLOURS` maps each letter to its word and RGB: R red 255,0,0 · G green 0,255,0 · B blue 0,0,255 · Y yellow 255,255,0 · C cyan 0,255,255 · P purple 255,0,255 · W white 255,255,255.
 - Top of file, one comment: numbers and names from lotus-lamp-rs, MIT, Copyright (c) 2026 bombpersons.
 
 - [ ] **Step 3: Commit** `Add the controller's pattern table`
