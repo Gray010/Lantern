@@ -35,7 +35,10 @@ fun allSyncModes(custom: List<SyncMode>) = PRESETS + custom
 // Not a real mode: Runner swaps in a preset as the music changes (see AutoDj).
 val AUTO = SyncMode("Auto", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true)
 
-fun pickableModes(custom: List<SyncMode>) = listOf(AUTO) + allSyncModes(custom)
+// The controller's own patterns played to the music (see PatternSync). Not in PRESETS: Auto must never pick it.
+val PATTERN_STYLE = SyncMode("Patterns", From.PALETTE, Reacts.BEAT, Motion.FLASH, 10, true)
+
+fun pickableModes(custom: List<SyncMode>) = listOf(AUTO, PATTERN_STYLE) + allSyncModes(custom)
 
 // A saved style whose name is now built in is renamed, and a selection pointing at it follows.
 fun unclash(custom: List<SyncMode>, sel: String): Pair<List<SyncMode>, String> {
@@ -152,7 +155,7 @@ class SyncState {
     var ember = 0f
 }
 
-private const val QUIET = 0.004f // rms below this counts as silence
+internal const val QUIET = 0.004f // rms below this counts as silence
 private val DEEP_ORANGE = rgbF(255, 60, 0)
 private val AMBER = rgbF(255, 150, 30)
 private val GLINT = rgbF(255, 255, 255)

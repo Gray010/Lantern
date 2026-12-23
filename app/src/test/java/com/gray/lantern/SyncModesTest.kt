@@ -119,7 +119,7 @@ class SyncModesTest {
     }
 
     @Test fun builtInOrder() = assertEquals(
-        listOf("Auto", "Pulse", "Kick & snare", "Sparkle", "Tempo wash", "Ember", "Spectrum", "Beat flash", "Smooth flow"),
+        listOf("Auto", "Patterns", "Pulse", "Kick & snare", "Sparkle", "Tempo wash", "Ember", "Spectrum", "Beat flash", "Smooth flow"),
         pickableModes(emptyList()).map { it.name },
     )
 
@@ -188,6 +188,13 @@ class SyncModesTest {
         assertEquals("Sparkle (mine)", list[0].name)
         assertEquals("Sparkle (mine)", sel)
         assertEquals("Ember", unclash(listOf(mine), "Ember").second)
+    }
+
+    @Test fun savedStyleCalledPatternsIsRenamed() {
+        val mine = SyncMode("Patterns", From.PALETTE, Reacts.BEAT, Motion.FLASH, 60)
+        val (list, sel) = unclash(listOf(mine), "Patterns")
+        assertEquals("Patterns (mine)", list[0].name)
+        assertEquals("Patterns (mine)", sel)
     }
 
     @Test fun bandOnsetsTellKickFromHat() {

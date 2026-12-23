@@ -50,8 +50,18 @@ val SUITED = mapOf(
     Section.PEAK to listOf("Beat flash", "Kick & snare", "Pulse"),
 )
 
-// The Auto mode: compares the last ~2 s of loudness with the last ~12 s and picks a suited preset.
-class AutoDj(private val rnd: Random = Random.Default) {
+private fun patternNames(keep: (Pattern) -> Boolean) = PATTERNS.filter(keep).map { it.name }
+
+// The Patterns style's table: no strobes, jumps, marquees, energy, Magic or Auto play.
+val PATTERN_SUITED = mapOf(
+    Section.CALM to patternNames { it.group == "Water" || it.group == "Fades" },
+    Section.GROOVE to patternNames { it.group == "Flow" || it.group == "Tails" },
+    Section.BUILD to patternNames { it.group == "Running" },
+    Section.PEAK to patternNames { it.name.endsWith(" race") || it.name.endsWith(" flush") || it.name.endsWith(" wave") },
+)
+
+// The Auto mode: compares the last ~2 s of loudness with the last ~12 s and picks a suited preset (or pattern).
+class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<Section, List<String>> = SUITED) {
     var style = "Pulse"; private set
     var section = Section.GROOVE; private set
     var changes = 0; private set
@@ -81,7 +91,7 @@ class AutoDj(private val rnd: Random = Random.Default) {
         if (seen != candidate) { candidate = seen; candidateAt = now }
         if (seen != section && now - candidateAt >= 750) { section = seen; if (seen == Section.BUILD) buildAt = now }
         // 27 s leaves 1 s to find a beat, so no style lasts over 28 s
-        val due = changes == 0 || now - since >= 27_000 || (style !in SUITED.getValue(section) && now - since >= 4000)
+        val due = changes == 0 || now - since >= 27_000 || (style !in suited.getValue(section) && now - since >= 4000)
         if (due && (beat || now - (beats.lastOrNull() ?: start) >= 1000)) change(now, false)
     }
 
@@ -108,8 +118,8 @@ class AutoDj(private val rnd: Random = Random.Default) {
     }
 
     private fun change(now: Long, drop: Boolean) {
-        var pool = SUITED.getValue(section) - recent.toSet()
-        if (pool.isEmpty()) pool = PRESETS.map { it.name } - recent.toSet()
+        var pool = suited.getValue(section) - recent.toSet()
+        if (pool.isEmpty()) pool = suited.values.flatten().distinct() - recent.toSet()
         style = pool[rnd.nextInt(pool.size)]
         recent = (recent + style).takeLast(2)
         since = now; changes++; cut = drop
