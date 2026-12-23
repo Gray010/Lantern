@@ -158,11 +158,11 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | `docs/protocol.md` | done | main | update with new findings |
 | Old web page `index.html` | retired | not in repo | mode maths ported to `Modes.kt`/`Runner.kt` |
 | Effect ID map | not started | — | use Tests tab explorer |
-| Pattern library (v4.1) | **built, untested on the device and strip**; not compiled or tested until GitHub Actions runs on push | branch `claude/gifted-knuth-9z2syv`; `Patterns.kt`, `PatternsPage.kt`; spec and plan in `docs/superpowers/` | colour check passed (names match the strip) |
+| Pattern library (v4.1) | **built; CI passed (release `build-58`, 2026-12-23); untested on the phone and strip; not merged to main** | branch `claude/gifted-knuth-9z2syv`; `Patterns.kt`, `PatternsPage.kt`; spec and plan in `docs/superpowers/` | colour check passed (names match the strip) |
 | Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
-- **Pattern library (v4.1):** review, push, check CI. Then Gray checks on the strip: red/green/blue tails match; speed and brightness change a playing pattern; app fully closed and reopened brings the pattern back; it keeps running 6 minutes after leaving the app; power off/on; music sync then a pattern tap (pattern plays and stays); a pattern scene; Candle and music sync unchanged. After that: discuss patterns with music (routes are in the design doc).
+- **Pattern library (v4.1):** Gray installs `build-58` and checks on the strip: red/green/blue tails match; speed and brightness change a playing pattern; app fully closed and reopened brings the pattern back; it keeps running 6 minutes after leaving the app; power off/on; music sync then a pattern tap (pattern plays and stays); a pattern scene; Candle and music sync unchanged. After that: discuss patterns with music (routes are in the design doc).
 0. Gray installs the v4.0 release APK and checks: strip brightness in sync, the four new styles, Auto (changes, drop cut), and every screen's layout on the Samsung.
 1. **Next action:** Gray installs the latest release APK and tests: evening modes with screen off (no freezing), pairing dialog + saved strip, connect on open, Bluetooth off/on auto-reconnect, idle disconnect + QS tile toggle, music/screen sync latency; collect bugs one at a time before any fix build.
 2. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
