@@ -176,11 +176,11 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Pattern library (v4.1) | **built; CI passed (release `build-58`, 2026-12-23); all nine strip checks passed (Gray, 2026-12-23); not merged to main** | branch `claude/gifted-knuth-9z2syv`; `Patterns.kt`, `PatternsPage.kt`; spec and plan in `docs/superpowers/` | colour check passed (names match the strip) |
 | Patterns with music (v4.2) | **built; CI passed (release `build-59`, 2026-12-23); Gray's strip checks 2026-12-23: 1 and 4-9 pass; 2 (beat pulse), 3 (speed follows the song) and 10 (Auto says groove on beat-heavy EDM) fail; not merged to main** | branch `claude/gifted-knuth-9z2syv`; `PatternSync.kt` | the 400 ms hold works; 2, 3 and 10 are fixed by 4.3 |
 | Beat sync (v4.3), with build 57 merged in | **built; CI passed (release `build-60`, 2026-12-23); untested on the strip; not merged to main** | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-23-beat-sync.md` | kick detector, steady kicks are a peak, deeper pattern pulse, Light delay; the light-delay speed bug is fixed in 4.4 |
-| Patterns in Auto (v4.4) | **built, CI not run yet, untested on the strip**; not merged to main | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-24-patterns-in-auto.md` | includes the Include patterns button |
+| Patterns in Auto (v4.4) | **built; CI passed (release `build-61`, 2026-12-24); untested on the strip**; not merged to main | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-24-patterns-in-auto.md` | includes the Include patterns button |
 | Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
-1. **Next action:** push, check CI for 4.4; then Gray installs it and runs 4.3's strip checks 0-7 from `docs/superpowers/plans/2026-12-23-beat-sync.md` (0 = set Light delay on the Bluetooth speaker, first), then 4.4's checks in `docs/superpowers/plans/2026-12-24-patterns-in-auto.md`.
+1. **Next action:** Gray installs `build-61` and runs 4.3's strip checks 0-7 from `docs/superpowers/plans/2026-12-23-beat-sync.md` (0 = set Light delay on the Bluetooth speaker, first), then 4.4's checks in `docs/superpowers/plans/2026-12-24-patterns-in-auto.md`.
 2. If the strip disagrees, tune the values the plans name; real songs and the phone-to-strip delay are untested.
 3. Nothing further to design until those checks are back.
 4. Merge 4.1-4.4 to main when Gray asks.
