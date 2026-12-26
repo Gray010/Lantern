@@ -12,6 +12,7 @@ class LanternApp : Application() {
     val runner by lazy { Runner(this, ble, store) }
     val art by lazy { Art(this) }
     val autoSync by lazy { AutoSync(this) }
+    val updater by lazy { Updater(this) }
     var visible = false // MainActivity is on screen; set it through [setVisible]
         private set
     private val h = Handler(Looper.getMainLooper())

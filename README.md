@@ -2,7 +2,7 @@
 
 Lantern is an Android app for controlling a Bluetooth LED strip that uses the MELK-OA10 controller. It replaces the official Magic Lantern app and adds music sync, evening effects and scenes.
 
-It talks to the strip directly over Bluetooth and has no internet permission. Audio is analysed live on the phone and never saved.
+It talks to the strip directly over Bluetooth. The internet is used only to look for updates on GitHub. Audio is analysed live on the phone, never saved and never sent anywhere.
 
 ## Install
 
@@ -13,7 +13,7 @@ You need a phone with Android 13 or newer and Bluetooth LE.
 3. In Lantern, go to Settings > Strip and connection and pair your strip.
 4. Go to Home and tap Connect.
 
-New versions install over the old one and keep your settings.
+New versions install over the old one and keep your settings. From 4.5, Lantern looks for them itself (once a day, or from Settings > Updates) and installs one when you tap Update now.
 
 If red, green and blue come out wrong, open Settings > Colour order and follow the three-step check.
 
@@ -61,7 +61,7 @@ You can also build your own styles, choose the sync colours, or take them from a
 
 ### Lab and Settings
 
-Lab has live audio stats and tools for testing the strip's commands. You can hide it in Settings, where you'll also find startup behaviour, the Quick Settings tile, and backup and restore.
+Lab has live audio stats and tools for testing the strip's commands. You can hide it in Settings, where you'll also find startup behaviour, updates, the Quick Settings tile, and backup and restore.
 
 ## Permissions
 
@@ -72,6 +72,7 @@ Lab has live audio stats and tools for testing the strip's commands. You can hid
 | Screen capture | Phone audio and screen colour, asked each time you start |
 | Notifications | Controls while an effect or sync is running |
 | Notification access (optional) | Album cover colours |
+| Internet and installing apps | Looking for Lantern updates on GitHub and installing them |
 
 ## Build
 

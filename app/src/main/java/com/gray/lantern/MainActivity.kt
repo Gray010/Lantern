@@ -171,7 +171,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) { super.onNewIntent(intent); handle(intent) }
-    override fun onStart() { super.onStart(); (application as LanternApp).setVisible(true) }
+    override fun onStart() { super.onStart(); (application as LanternApp).setVisible(true); (application as LanternApp).updater.checkDaily() }
     override fun onStop() { super.onStop(); (application as LanternApp).setVisible(false) }
 
     override fun onCreate(savedInstanceState: Bundle?) {

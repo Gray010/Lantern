@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -19,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 
 private val ORDERS = listOf("RGB", "RBG", "GRB", "GBR", "BRG", "BGR")
@@ -42,9 +44,33 @@ private fun SetRow(title: String, sub: String, on: Boolean, onChange: (Boolean) 
 private fun LinkRow(title: String, sub: String, onClick: () -> Unit) =
     SetLine(title, sub, Modifier.press(onClick)) { Box(Modifier.offset(x = 6.dp)) { Ico("M9 5l7 7-7 7", 18.dp, Dim) } } // flush with the switches
 
+@Composable
+private fun Updates(updater: Updater) {
+    T("Installed version ${updater.version}")
+    val s = updater.state
+    when (s) {
+        UpdateState.None -> {}
+        UpdateState.Checking -> T("Checking…", 13, Dim)
+        UpdateState.UpToDate -> T("You have the latest version.", 13, Dim)
+        is UpdateState.Available -> {
+            T("${s.release.name} is available")
+            if (s.release.notes.isNotBlank()) T(s.release.notes, 12, Dim)
+            Btn("Update now", { updater.install(s.release) }, Modifier.fillMaxWidth())
+        }
+        is UpdateState.Downloading -> {
+            T("Downloading ${(s.fraction * 100).toInt()}%", 13, Dim)
+            LinearProgressIndicator(progress = { s.fraction }, modifier = Modifier.fillMaxWidth())
+        }
+        is UpdateState.Failed -> T(s.message, 13, Dim)
+    }
+    Btn("Check for updates", { updater.check() }, Modifier.fillMaxWidth(), primary = false, enabled = s != UpdateState.Checking && s !is UpdateState.Downloading)
+    T("Lantern uses the internet only to look for updates on GitHub. Audio never leaves your phone.", 12, Dim)
+}
+
 private val SUBPAGES = mapOf(
     "strip" to "Strip and connection", "order" to "Colour order", "startup" to "Startup",
     "notify" to "Notification and tile", "rates" to "Send rates", "backup" to "Back up and restore",
+    "updates" to "Updates",
 )
 
 // [page] is "" for the list, otherwise a key of SUBPAGES.
@@ -71,6 +97,7 @@ fun SettingsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, page: String,
         var step by remember { mutableIntStateOf(0) } // Find pin order: 0 = idle, else the slot being shown (1..3)
         var seen by remember { mutableStateOf("") }
         var bad by remember { mutableStateOf(false) }
+        val updater = (LocalContext.current.applicationContext as LanternApp).updater
 
         fun repush() { if (runner.running == null) runner.sendSaved() }
         fun applyCmd() { store.applyCmd(); repush() }
@@ -139,6 +166,7 @@ fun SettingsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, page: String,
                 Btn("Save to a file", { ui.backup() }, Modifier.fillMaxWidth(), primary = false)
                 Btn("Restore from a file", { ui.restore() }, Modifier.fillMaxWidth(), primary = false)
             }
+            "updates" -> Updates(updater)
             else -> {
                 Column {
                     SetRow("Connect when the app opens", "Goes straight to your strip", onOpen) { onOpen = it; store.connectOnOpen = it }
@@ -154,6 +182,7 @@ fun SettingsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, page: String,
                     LinkRow("Notification and tile", "Buttons and what the tile does") { go("notify") }
                     LinkRow("Send rates", "Effects $mr a second, music $sr") { go("rates") }
                     LinkRow("Back up and restore", "Save everything to a file") { go("backup") }
+                    LinkRow("Updates", if (updater.state is UpdateState.Available) "Update available" else "Version ${updater.version}") { go("updates") }
                 }
                 T("Reset keeps the saved strip, scenes, presets and palettes.", 12, Dim)
                 Btn(if (confirm) "Tap again to reset" else "Reset settings", {
