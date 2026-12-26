@@ -149,8 +149,8 @@ fun Lamp(rgb: Int, lit: Boolean, onOpen: () -> Unit, modifier: Modifier = Modifi
 }
 
 // Preview colours for a sync style: the real syncFrame() on the fake 120 BPM song, 6 s of it.
-fun styleStripes(m: SyncMode, pal: List<FloatArray>): List<FloatArray> {
-    if (m.name == AUTO.name) return listOf("Ember", "Tempo wash", "Pulse").flatMap { n -> styleStripes(PRESETS.first { it.name == n }, pal).take(20) }
+fun styleStripes(m: SyncMode, pal: List<FloatArray>, presets: List<SyncMode> = PRESETS): List<FloatArray> {
+    if (m.name == AUTO.name) return listOf("Ember", "Tempo wash", "Pulse").flatMap { n -> styleStripes(presets.first { it.name == n }, pal).take(20) }
     if (m.name == PATTERN_STYLE.name) return listOf(0x27, 0x93, 0x4D).flatMap { patternStripes(findPattern(it)!!) }
     val s = SyncState()
     val p = if (m.jumps) beatPalette(pal) else pal

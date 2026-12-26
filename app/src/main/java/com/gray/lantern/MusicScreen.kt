@@ -52,13 +52,14 @@ private fun blurb(m: SyncMode) = BLURBS[m.name] ?: "Your own style"
 
 private fun pickMode(runner: Runner, store: Store, m: SyncMode) { runner.syncMode = m; store.syncSel = m.name }
 
-// [page] is "" (Music), "patterns" (lock one), "styles" (gallery) or "edit:<name>" (editor, empty name = new).
+// [page] is "" (Music), "patterns" (lock one), "styles" (gallery), "edit:<name>" (editor, empty name = new) or "tune:<built-in>".
 @Composable
 fun MusicScreen(store: Store, runner: Runner, ui: Ui, page: String, go: (String) -> Unit, back: () -> Unit, openGlow: () -> Unit) {
     when {
         page == "styles" -> StylesPage(store, runner, go, back)
         page == "patterns" -> ChoosePage(runner, back)
         page.startsWith("edit:") -> EditorPage(store, runner, page.removePrefix("edit:"), back)
+        page.startsWith("tune:") -> TunePage(store, runner, page.removePrefix("tune:"), back)
         else -> MainPage(store, runner, ui, go, openGlow)
     }
 }
@@ -72,6 +73,7 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
     val patterns = sel.name == PATTERN_STYLE.name
     var source by remember { mutableStateOf(store.source) }
     val custom = remember { store.syncModes }
+    val tuned = remember { store.tuned }
     val pal = remember(runner.palette, runner.art) { (runner.art ?: runner.palette).map(::hexRgb) }
 
     Lamp(runner.light, runner.powered, openGlow, Modifier.heightIn(min = 320.dp)) {
@@ -96,7 +98,7 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
     }
 
     SectionHead("Styles", "See all") { go("styles") }
-    val stripes = remember(pal, custom) { pickableModes(custom).map { it to styleStripes(it, pal) } }
+    val stripes = remember(pal, custom, tuned) { pickableModes(custom, tuned).map { it to styleStripes(it, pal, tunedPresets(tuned)) } }
     Row(Modifier.bleed(4.dp).horizontalScroll(rememberScrollState()).height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
         stripes.forEach { (m, cols) ->
             StripeTile(m.name, cols, Modifier.width(112.dp).fillMaxHeight(), on = m.name == sel.name) { pickMode(runner, store, m) }
@@ -165,9 +167,10 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
 @Composable
 private fun StylesPage(store: Store, runner: Runner, go: (String) -> Unit, back: () -> Unit) {
     val custom = remember { store.syncModes }
+    val tuned = remember { store.tuned }
     val pal = remember(runner.palette, runner.art) { (runner.art ?: runner.palette).map(::hexRgb) }
     PageHead("Styles", back) { Pill("New style", false, { go("edit:") }) }
-    val stripes = remember(pal, custom) { pickableModes(custom).map { it to styleStripes(it, pal) } }
+    val stripes = remember(pal, custom, tuned) { pickableModes(custom, tuned).map { it to styleStripes(it, pal, tunedPresets(tuned)) } }
     Column(Modifier.bleed(4.dp), Arrangement.spacedBy(8.dp)) {
         stripes.chunked(2).forEach { row ->
             Row(Modifier.fillMaxWidth().height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
@@ -177,6 +180,8 @@ private fun StylesPage(store: Store, runner: Runner, go: (String) -> Unit, back:
                         val sub = if (now && runner.running == MIC && runner.autoName.isNotEmpty()) "Now playing ${runner.autoName}" else blurb(m)
                         StripeTile(m.name, cols, Modifier.fillMaxWidth(), sub, m.name == runner.syncMode.name) { pickMode(runner, store, m) }
                         if (!m.builtin) Pill("Edit", false, { go("edit:${m.name}") }, Modifier.fillMaxWidth().semantics { contentDescription = "Edit ${m.name}" })
+                        else if (m.name != AUTO.name && m.name != PATTERN_STYLE.name)
+                            Pill("Tune", false, { go("tune:${m.name}") }, Modifier.fillMaxWidth().semantics { contentDescription = "Tune ${m.name}" })
                     }
                 }
                 if (row.size == 1) Spacer(Modifier.weight(1f))
@@ -222,12 +227,54 @@ private fun ModePreview(mode: SyncMode, pal: List<FloatArray>) {
     Stripes(cols, Modifier.fillMaxWidth().height(120.dp).clip(RoundedCornerShape(24.dp)).semantics { contentDescription = "Style preview" })
 }
 
+// Auto's parts, colour steps and brightness dip: the same for a tuned built-in and for your own style.
+@Composable
+private fun StyleControls(m: SyncMode, onChange: (SyncMode) -> Unit) {
+    T("Use in Auto")
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        Section.entries.forEach { s ->
+            val on = s in m.parts
+            Pill(s.label.replaceFirstChar { it.uppercase() }, on, { onChange(m.copy(parts = if (on) m.parts - s else m.parts + s)) })
+        }
+    }
+    if (m.reacts == Reacts.BEAT && m.name != "Kick & snare") {
+        T("Change colour every")
+        Segmented(listOf("1 beat" to 1, "2 beats" to 2, "4 beats" to 4), m.every) { onChange(m.copy(every = it)) }
+    }
+    Labeled("Brightness dip", "${m.dip}%") { GSlider(m.dip.toFloat(), 0f..100f, "Brightness dip") { onChange(m.copy(dip = it.toInt())) } }
+}
+
+private val NO_FADE = listOf("Ember", "Tempo wash", "Slow beat", "Sparkle") // their speed setting does nothing
+
+@Composable
+private fun TunePage(store: Store, runner: Runner, name: String, back: () -> Unit) {
+    var m by remember { mutableStateOf(tunedPresets(store.tuned).first { it.name == name }) }
+    val pal = remember(runner.palette, runner.art) { (runner.art ?: runner.palette).map(::hexRgb) }
+    fun save(n: SyncMode) {
+        m = n
+        store.tuned = store.tuned.filterNot { it.name == name } + n
+        runner.restyle()
+    }
+
+    PageHead("Tune $name", back)
+    ModePreview(m, pal)
+    T("Preview on a 120 BPM beat. The strip isn't touched.", 12, Dim)
+    StyleControls(m, ::save)
+    if (name !in NO_FADE) Labeled("Fade speed", "${m.speed}%") { GSlider(m.speed.toFloat(), 0f..100f, "Fade speed") { save(m.copy(speed = it.toInt())) } }
+    Btn("Reset to default", {
+        m = PRESETS.first { it.name == name }
+        store.tuned = store.tuned.filterNot { it.name == name }
+        runner.restyle()
+    }, Modifier.fillMaxWidth(), primary = false)
+}
+
 @Composable
 private fun EditorPage(store: Store, runner: Runner, editing: String, back: () -> Unit) {
     val custom = remember { store.syncModes }
     val orig = custom.firstOrNull { it.name == editing }
     // a new style starts from the selected one (Auto and Patterns have no settings of their own)
-    val base = orig ?: runner.syncMode.takeIf { it.name != AUTO.name && it.name != PATTERN_STYLE.name } ?: PRESETS[0]
+    val presets = tunedPresets(store.tuned)
+    val base = orig ?: presets.firstOrNull { it.name == runner.syncMode.name } ?: custom.firstOrNull { it.name == runner.syncMode.name } ?: presets[0]
     var name by rememberSaveable {
         mutableStateOf(orig?.name ?: generateSequence(1) { it + 1 }.map { if (it == 1) "Mine" else "Mine $it" }.first { n -> custom.none { it.name == n } })
     }
@@ -235,12 +282,16 @@ private fun EditorPage(store: Store, runner: Runner, editing: String, back: () -
     var reacts by rememberSaveable { mutableStateOf(base.reacts) }
     var motion by rememberSaveable { mutableStateOf(base.motion) }
     var speed by rememberSaveable { mutableIntStateOf(base.speed) }
+    var every by rememberSaveable { mutableIntStateOf(base.every) }
+    var dip by rememberSaveable { mutableIntStateOf(base.dip) }
+    var parts by rememberSaveable { mutableStateOf(orig?.parts ?: emptySet()) } // a new style joins Auto only when ticked
     val clean = name.replace("|", " ").replace("\n", " ").trim()
     val builtIn = pickableModes(emptyList()).any { it.name == clean }
     val pal = remember(runner.palette) { runner.palette.map(::hexRgb) }
 
     PageHead(if (orig == null) "New style" else "Edit style", back)
-    ModePreview(SyncMode(clean, from, reacts, motion, speed), pal)
+    val m = SyncMode(clean, from, reacts, motion, speed, every = every, dip = dip, parts = parts)
+    ModePreview(m, pal)
     T("Preview on a 120 BPM beat. The strip isn't touched.", 12, Dim)
     OutlinedTextField(
         name, { name = it.take(30) }, Modifier.fillMaxWidth(), singleLine = true, shape = RoundedCornerShape(28.dp),
@@ -255,19 +306,21 @@ private fun EditorPage(store: Store, runner: Runner, editing: String, back: () -
     T("Motion")
     Segmented(listOf("Step" to Motion.STEP, "Flash" to Motion.FLASH, "Drift" to Motion.DRIFT), motion) { motion = it }
     Labeled("Speed", "$speed%") { GSlider(speed.toFloat(), 0f..100f, "Style speed") { speed = it.toInt() } }
+    StyleControls(m) { every = it.every; dip = it.dip; parts = it.parts }
     Row(Modifier.fillMaxWidth(), Arrangement.spacedBy(12.dp)) {
         Btn(if (orig == null) "Cancel" else "Delete", {
             if (orig != null) {
                 store.syncModes = custom - orig
+                runner.restyle()
                 if (runner.syncMode.name == orig.name) pickMode(runner, store, PRESETS[0])
             }
             back()
         }, Modifier.weight(1f), primary = false)
         Btn("Save style", {
-            val m = SyncMode(clean, from, reacts, motion, speed)
             // drop the renamed original, then replace a same-named style in place
             val list = custom.filterNot { orig != null && it.name == orig.name && orig.name != clean }
             store.syncModes = if (list.any { it.name == clean }) list.map { if (it.name == clean) m else it } else list + m
+            runner.restyle()
             pickMode(runner, store, m); back()
         }, Modifier.weight(1f), enabled = clean.isNotEmpty() && !builtIn)
     }

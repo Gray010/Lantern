@@ -103,9 +103,12 @@ class Store(private val p: SharedPreferences) {
         get() = runCatching { (p.getString("scenes", "") ?: "").lines().filter { it.isNotBlank() }.map { l -> l.split("|").let { Scene(it[0], it[1], it[2].toInt(), it[3]) } } }.getOrDefault(emptyList())
         set(v) = p.edit().putString("scenes", v.joinToString("\n") { "${it.name}|${it.color}|${it.bright}|${it.mode}" }).apply()
     var syncSel: String get() = p.getString("syncSel", null) ?: "Pulse"; set(v) = p.edit().putString("syncSel", v).apply()
-    var syncModes: List<SyncMode> // custom modes only, one per line
-        get() = runCatching { (p.getString("syncModes", "") ?: "").lines().filter { it.isNotBlank() }.map(::decodeMode) }.getOrDefault(emptyList())
-        set(v) = p.edit().putString("syncModes", v.joinToString("\n") { it.encode() }).apply()
+    var syncModes: List<SyncMode> get() = modes("syncModes"); set(v) = putModes("syncModes", v) // custom modes only
+    var tuned: List<SyncMode> get() = modes("tuned"); set(v) = putModes("tuned", v) // built-ins the user has tuned
+    // one mode per line
+    private fun modes(key: String) =
+        runCatching { (p.getString(key, "") ?: "").lines().filter { it.isNotBlank() }.map(::decodeMode) }.getOrDefault(emptyList())
+    private fun putModes(key: String, v: List<SyncMode>) = p.edit().putString(key, v.joinToString("\n") { it.encode() }).apply()
     var fade: List<String>
         get() = runCatching {
             val a = JSONArray(p.getString("fade", null) ?: return DEFAULT_FADE)

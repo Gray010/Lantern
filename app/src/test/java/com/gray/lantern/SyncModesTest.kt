@@ -308,6 +308,32 @@ class SyncModesTest {
         assertEquals(127.5f, white[1].max(), 0.5f)
     }
 
+    @Test fun stylesSurviveStorageOldLinesIncluded() {
+        val m = SyncMode("Mine", From.PALETTE, Reacts.BEAT, Motion.FLASH, 60, every = 2, dip = 0, parts = setOf(Section.CALM, Section.PEAK))
+        assertEquals(m, decodeMode(m.encode()))
+        assertEquals(m.copy(parts = emptySet()), decodeMode(m.copy(parts = emptySet()).encode()))
+        assertEquals(SyncMode("Mine", From.PALETTE, Reacts.BEAT, Motion.FLASH, 60), decodeMode("Mine|PALETTE|BEAT|FLASH|60"))
+    }
+
+    @Test fun tuningKeepsABuiltInBuiltIn() {
+        val mine = decodeMode(preset("Pulse").copy(dip = 0, parts = setOf(Section.CALM)).encode())
+        val tuned = tunedPresets(listOf(mine))
+        assertEquals(preset("Pulse").copy(dip = 0, parts = setOf(Section.CALM)), tuned.first { it.name == "Pulse" })
+        assertEquals(listOf("Pulse", "Tempo wash", "Slow beat"), suitedOf(tuned).getValue(Section.CALM))
+    }
+
+    @Test fun everySecondBeatStepsTheColour() {
+        val m = preset("Pulse").copy(every = 2); val s = SyncState()
+        fun hit() = syncFrame(m, s, soft.copy(beat = true), pal, 50, 1f)
+        for (i in listOf(1, 1, 2, 2, 0)) assertArrayEquals(pal[i], hit(), 0.01f)
+    }
+
+    @Test fun noDipIsFlat() {
+        val s = SyncState(); var c = FloatArray(3)
+        repeat(10) { c = syncFrame(preset("Pulse").copy(dip = 0), s, soft, pal, 50, 1f) }
+        assertEquals(255f, c.max(), 0.01f)
+    }
+
     @Test fun builtInOrder() = assertEquals(
         listOf("Auto", "Patterns", "Pulse", "Kick & snare", "Sparkle", "Tempo wash", "Ember", "Spectrum", "Beat flash", "Smooth flow", "Slow beat"),
         pickableModes(emptyList()).map { it.name },

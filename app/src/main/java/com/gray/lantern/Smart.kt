@@ -106,13 +106,6 @@ class Novelty {
 
 enum class Section(val label: String) { CALM("calm part"), GROOVE("groove"), BUILD("build-up"), PEAK("peak") }
 
-val SUITED = mapOf(
-    Section.CALM to listOf("Slow beat", "Tempo wash"),
-    Section.GROOVE to listOf("Pulse", "Kick & snare"),
-    Section.BUILD to listOf("Tempo wash", "Pulse"),
-    Section.PEAK to listOf("Beat flash", "Kick & snare", "Pulse"),
-)
-
 private fun patternNames(keep: (Pattern) -> Boolean) = PATTERNS.filter(keep).map { it.name }
 
 private val PEAK_MOVES = setOf("running", "race", "wave", "flush")
@@ -140,7 +133,8 @@ fun patternsFor(pal: List<FloatArray>, flashy: Boolean): Map<Section, List<Strin
 }
 
 // The Auto mode: kicks, drum hits and bass say which part of the song this is (loudness only as a fallback), then it picks a suited preset (or pattern).
-class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, List<String>> = SUITED) {
+class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, List<String>> = suitedOf(PRESETS)) {
+    var own: Set<String> = emptySet() // style names: they win over a pattern of the same name
     var style = "Pulse"; private set
     var patterns: Map<Section, List<String>> = emptyMap() // patterns Auto may mix in, by section
     var section = Section.GROOVE; private set
@@ -246,7 +240,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
 
     // The same movement in its next allowed colour, every few beats, and now and then the other way. Not a style change.
     private fun recolour(now: Long, period: Float) {
-        val cur = PATTERNS.firstOrNull { it.name == style } ?: return
+        val cur = patternOf(style) ?: return
         var every = if (PATTERNS.count { it.move == cur.move } <= 3) 4 else when (section) {
             Section.CALM -> 8
             Section.GROOVE -> 4
@@ -273,6 +267,8 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
         val n = kicks.count { it > now - period } + snares.count { it > now - period }
         return n >= 3 && n >= 2 * (kicks.size + snares.size) * period / 4000
     }
+
+    private fun patternOf(name: String) = if (name in own) null else PATTERNS.firstOrNull { it.name == name }
 
     // 0..1 through a build-up (about 8 s), null outside one.
     fun climb(now: Long) = if (section == Section.BUILD) ((now - buildAt) / 8000f).coerceIn(0f, 1f) else null
@@ -338,12 +334,13 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
     }
 
     private fun change(now: Long, drop: Boolean) {
-        val move = PATTERNS.firstOrNull { it.name == style }?.move
+        val move = patternOf(style)?.move
         // a new movement if there is one, else at least another pattern
-        fun fresh(l: List<String>) = (l - style).let { rest -> rest.filter { n -> move == null || PATTERNS.firstOrNull { it.name == n }?.move != move }.ifEmpty { rest } }
-        val pats = fresh(patterns[section].orEmpty())
+        fun fresh(l: List<String>) = (l - style).let { rest -> rest.filter { n -> move == null || patternOf(n)?.move != move }.ifEmpty { rest } }
+        val pats = fresh(patterns[section].orEmpty() - own)
         // never the same style twice running; no coin without patterns, so the sequence is then unchanged
-        val pool = if (pats.isNotEmpty() && rnd.nextBoolean()) pats else fresh(suited.getValue(section))
+        // a part with one style keeps it
+        val pool = if (pats.isNotEmpty() && rnd.nextBoolean()) pats else fresh(suited.getValue(section)).ifEmpty { suited.getValue(section) }
         style = pool[rnd.nextInt(pool.size)]
         shown = section; since = now; sinceBeats = 0; waited = 0; fresh = false; sinceColour = 0; reverse = false; sinceFlip = 0; colourAt = now; changes++; cut = drop
     }

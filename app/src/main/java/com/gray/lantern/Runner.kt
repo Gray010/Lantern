@@ -61,6 +61,10 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     var autoPatterns by mutableStateOf(store.autoPatterns); private set
     @Volatile private var autoPats: Map<Section, List<String>> = emptyMap() // read by the sync loop
     var flashy by mutableStateOf(store.flashy); private set
+    // built-ins as tuned, then own styles; and what Auto may use of them. All read by the sync loop.
+    @Volatile private var styles: List<SyncMode> = emptyList()
+    @Volatile private var styleNames: Set<String> = emptySet()
+    @Volatile private var styleParts: Map<Section, List<String>> = emptyMap()
     @Volatile private var patSuited: Map<Section, List<String>> = emptyMap() // the Patterns style's table, read by the sync loop
     var autoName by mutableStateOf(""); private set // preset Auto is using, or pattern Patterns is playing
     var autoSection by mutableStateOf(Section.GROOVE); private set
@@ -86,6 +90,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     init {
         refreshPal() // fills autoPats
+        restyle()
         // runs for the activity and the tile alike; after a reconnect the strip may have lost colour and brightness
         ble.onConnected = {
             if (running == null) { if (store.onConnect != "none") sendSaved(); if (store.onConnect == "on" && pendingPower == null) setPower(true) }
@@ -166,7 +171,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         lock = store.syncPattern.takeIf { findPattern(it) != null }
         syncMode = pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0]
         autoPatterns = store.autoPatterns; flashy = store.flashy
-        useArt(store.artPal); refreshPal()
+        useArt(store.artPal); refreshPal(); restyle()
         if (ble.connected) sendSaved()
     }
 
@@ -183,6 +188,13 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         beatRgb = beatPalette(palRgb)
         autoPats = if (autoPatterns) patternsFor(palRgb, flashy) else emptyMap()
         patSuited = patternSuited(flashy)
+    }
+
+    // After a style is tuned, saved or deleted: the running sync follows at once.
+    fun restyle() {
+        styles = tunedPresets(store.tuned) + store.syncModes
+        styleNames = styles.map { it.name }.toSet()
+        styleParts = suitedOf(styles)
     }
 
     fun useAutoPatterns(on: Boolean) { store.autoPatterns = on; autoPatterns = on; refreshPal() }
@@ -350,12 +362,12 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
                     val locked = lock
                     val energy = store.autoEnergy; val pace = store.autoPace // read live
-                    if (auto) { dj.energy = energy; dj.pace = pace; dj.patterns = autoPats; dj.hold = holding; dj.feed(now, a.copy(bpm = bpm), drop) }
+                    if (auto) { dj.energy = energy; dj.pace = pace; dj.patterns = autoPats; dj.suited = styleParts; dj.own = styleNames; dj.hold = holding; dj.feed(now, a.copy(bpm = bpm), drop) }
                     if (pat) {
                         pdj.energy = energy; pdj.pace = pace; pdj.suited = patSuited; pdj.lock = locked?.let(::findPattern); pdj.hold = holding
                         pdj.feed(now, a.copy(bpm = bpm), drop)
                     }
-                    val djPat = if (auto) PATTERNS.firstOrNull { it.name == dj.style } else null // Auto picked a pattern
+                    val djPat = if (auto && dj.style !in styleNames) PATTERNS.firstOrNull { it.name == dj.style } else null // Auto picked a pattern
                     val onPat = pat || djPat != null
                     if (drop && onPat) beat = true // a drop is a full-brightness hit
                     if (drop && store.drops && !onPat) burstUntil = now + 600 // white burst on the drop; a colour would end a pattern
@@ -380,7 +392,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val played = ps.frame(now, want, input, sec, act.climb(now), bright, dt, trim)
                     val step = if (onPat) played else null
                     val pt = want?.let(::findPattern)
-                    val mode = if (onPat) PRESETS[0] else if (auto) PRESETS.first { it.name == dj.style } else sm
+                    val named = if (auto) dj.style else sm.name
+                    val mode = if (onPat) PRESETS[0] else styles.firstOrNull { it.name == named } ?: if (auto) PRESETS[0] else sm
                     // nothing visible to crossfade from after a pattern, so cut
                     val col = engine.frame(mode, input, palRgb, if (auto) dj.changes else 0, dt, trim, cut = !auto || dj.cut || left, beatPal = beatRgb)
                     // on a pattern the colour only drives the on-screen lamp and the live stats; null until a pattern is chosen

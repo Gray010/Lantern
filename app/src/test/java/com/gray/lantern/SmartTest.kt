@@ -78,7 +78,7 @@ class SmartTest {
         val dj = AutoDj(Random(2))
         play(dj, 0, 8000, beats = false) { 0f }
         assertEquals(Section.CALM, dj.section)
-        assertTrue(dj.style in SUITED.getValue(Section.CALM))
+        assertTrue(dj.style in suitedOf(PRESETS).getValue(Section.CALM))
     }
 
     @Test fun aSteadySongKeepsItsFirstStyle() {
@@ -103,7 +103,7 @@ class SmartTest {
         play(dj, 0, 20_000) { 0.3f }
         assertEquals(1, dj.changes)
         play(dj, 20_000, 5000) { 0.1f }
-        assertTrue(dj.changes >= 2 && dj.style in SUITED.getValue(Section.CALM))
+        assertTrue(dj.changes >= 2 && dj.style in suitedOf(PRESETS).getValue(Section.CALM))
     }
 
     // A new note every 24 s: something for Auto to change on.
@@ -129,7 +129,7 @@ class SmartTest {
         play(dj, 0, 20_000) { 0.3f }
         play(dj, 20_000, 5000) { 0.375f }
         assertEquals(Section.PEAK, dj.section)
-        assertTrue(dj.style in SUITED.getValue(Section.PEAK))
+        assertTrue(dj.style in suitedOf(PRESETS).getValue(Section.PEAK))
     }
 
     @Test fun peakAfterADropEndsWhenTheMusicComesBackDown() {
@@ -160,7 +160,24 @@ class SmartTest {
         dj.hold = false
         play(dj, 28_050, 500) { 0.1f } // the part moved on: it follows on the next beat
         assertEquals(2, dj.changes)
-        assertTrue(dj.style in SUITED.getValue(Section.CALM))
+        assertTrue(dj.style in suitedOf(PRESETS).getValue(Section.CALM))
+    }
+
+    @Test fun aPartWithNothingTickedPlaysPulse() {
+        val none = suitedOf(emptyList())
+        assertTrue(Section.entries.all { none.getValue(it) == listOf("Pulse") })
+        val dj = AutoDj(Random(1), none)
+        play(dj, 0, 20_000) { 0.3f }
+        play(dj, 20_000, 5000) { 0.1f } // a one-item pool, and the current style is that item
+        assertTrue(dj.changes >= 2)
+        assertEquals("Pulse", dj.style)
+    }
+
+    @Test fun anOwnStyleNamedLikeAPatternStaysAStyle() {
+        val mine = SyncMode("Red running", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, parts = Section.entries.toSet())
+        val dj = AutoDj(Random(1), suitedOf(listOf(mine))).also { it.own = setOf(mine.name) }
+        play(dj, 0, 30_000) { 0.3f }
+        assertEquals("Red running", dj.style) // as a pattern it would have changed colour
     }
 
     @Test fun anAccentedBassMarksBeatOne() {
@@ -184,7 +201,7 @@ class SmartTest {
         dj.feed(6010, au(0.9f, false), true)
         assertEquals(n + 1, dj.changes)
         assertTrue(dj.cut)
-        assertTrue(dj.style in SUITED.getValue(Section.PEAK))
+        assertTrue(dj.style in suitedOf(PRESETS).getValue(Section.PEAK))
     }
 
     // Kicks every 450 ms while [kick] says, hats while [hat] says, a beat every 500 ms; loudness never changes. Returns the section at each step.

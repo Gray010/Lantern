@@ -19,21 +19,33 @@ enum class From { PALETTE, SPECTRUM }
 enum class Reacts { BEAT, VOLUME }
 enum class Motion { STEP, FLASH, DRIFT }
 
-data class SyncMode(val name: String, val from: From, val reacts: Reacts, val motion: Motion, val speed: Int, val builtin: Boolean = false)
-
-val PRESETS = listOf(
-    SyncMode("Pulse", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true),
-    SyncMode("Kick & snare", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true),
-    SyncMode("Sparkle", From.PALETTE, Reacts.VOLUME, Motion.STEP, 50, true),
-    SyncMode("Tempo wash", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 50, true),
-    SyncMode("Ember", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 30, true),
-    SyncMode("Spectrum", From.SPECTRUM, Reacts.VOLUME, Motion.DRIFT, 50, true),
-    SyncMode("Beat flash", From.PALETTE, Reacts.BEAT, Motion.FLASH, 10, true),
-    SyncMode("Smooth flow", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 30, true),
-    SyncMode("Slow beat", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true),
+data class SyncMode(
+    val name: String, val from: From, val reacts: Reacts, val motion: Motion, val speed: Int, val builtin: Boolean = false,
+    val every: Int = 1, // beats per colour step
+    val dip: Int = 50, // how far the brightness falls between hits: 0 none, 50 as designed, 100 twice as far
+    val parts: Set<Section> = emptySet(), // the parts of a song Auto may use it in
 )
 
-fun allSyncModes(custom: List<SyncMode>) = PRESETS + custom
+val PRESETS = listOf(
+    SyncMode("Pulse", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true, parts = setOf(Section.GROOVE, Section.BUILD, Section.PEAK)),
+    SyncMode("Kick & snare", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true, parts = setOf(Section.GROOVE, Section.PEAK)),
+    SyncMode("Sparkle", From.PALETTE, Reacts.VOLUME, Motion.STEP, 50, true),
+    SyncMode("Tempo wash", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 50, true, parts = setOf(Section.CALM, Section.BUILD)),
+    SyncMode("Ember", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 30, true),
+    SyncMode("Spectrum", From.SPECTRUM, Reacts.VOLUME, Motion.DRIFT, 50, true),
+    SyncMode("Beat flash", From.PALETTE, Reacts.BEAT, Motion.FLASH, 10, true, parts = setOf(Section.PEAK)),
+    SyncMode("Smooth flow", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 30, true),
+    SyncMode("Slow beat", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true, every = 4, parts = setOf(Section.CALM)),
+)
+
+// The built-ins with the user's Tune settings.
+fun tunedPresets(tuned: List<SyncMode>): List<SyncMode> = PRESETS.map { p ->
+    tuned.firstOrNull { it.name == p.name }?.let { p.copy(speed = it.speed, every = it.every, dip = it.dip, parts = it.parts) } ?: p
+}
+
+// What Auto may use in each part of a song; a part with nothing ticked gets Pulse.
+fun suitedOf(all: List<SyncMode>): Map<Section, List<String>> =
+    Section.entries.associateWith { s -> all.filter { s in it.parts }.map { it.name }.ifEmpty { listOf("Pulse") } }
 
 // Not a real mode: Runner swaps in a preset as the music changes (see AutoDj).
 val AUTO = SyncMode("Auto", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true)
@@ -41,7 +53,7 @@ val AUTO = SyncMode("Auto", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true)
 // The controller's own patterns played to the music (see PatternSync). Not in PRESETS: Auto must never pick it.
 val PATTERN_STYLE = SyncMode("Patterns", From.PALETTE, Reacts.BEAT, Motion.FLASH, 10, true)
 
-fun pickableModes(custom: List<SyncMode>) = listOf(AUTO, PATTERN_STYLE) + allSyncModes(custom)
+fun pickableModes(custom: List<SyncMode>, tuned: List<SyncMode> = emptyList()) = listOf(AUTO, PATTERN_STYLE) + tunedPresets(tuned) + custom
 
 // A saved style whose name is now built in is renamed, and a selection pointing at it follows.
 fun unclash(custom: List<SyncMode>, sel: String): Pair<List<SyncMode>, String> {
@@ -77,9 +89,16 @@ fun beatPalette(pal: List<FloatArray>): List<FloatArray> {
     return order.flatMap { listOf(it, if (rgbToHsv(packRgb(it))[1] < 0.4f) scale(it, 0.5f) else mix(it, GLINT, 0.55f)) }
 }
 
-// Stored as "name|from|reacts|motion|speed"; the UI strips '|' from names.
-fun SyncMode.encode() = "$name|${from.name}|${reacts.name}|${motion.name}|$speed"
-fun decodeMode(s: String) = s.split("|").let { SyncMode(it[0], From.valueOf(it[1]), Reacts.valueOf(it[2]), Motion.valueOf(it[3]), it[4].toInt()) }
+// Stored as "name|from|reacts|motion|speed|every|dip|parts"; lines from before 4.5.1 stop after speed. The UI strips '|' from names.
+fun SyncMode.encode() = "$name|${from.name}|${reacts.name}|${motion.name}|$speed|$every|$dip|${parts.joinToString(",") { it.name }}"
+fun decodeMode(s: String) = s.split("|").let { f ->
+    SyncMode(
+        f[0], From.valueOf(f[1]), Reacts.valueOf(f[2]), Motion.valueOf(f[3]), f[4].toInt(),
+        every = f.getOrNull(5)?.toInt()?.coerceAtLeast(1) ?: 1,
+        dip = f.getOrNull(6)?.toInt() ?: 50,
+        parts = f.getOrNull(7).orEmpty().split(",").filter { it.isNotEmpty() }.map { Section.valueOf(it) }.toSet(),
+    )
+}
 
 // One analysed block of audio: overall rms, three band levels (tilted so treble is visible), a beat flag and the
 // auto-gained level (rms / running peak, 0..1) that drives the colours.
@@ -271,6 +290,7 @@ class SyncState {
     val bands = FloatArray(3)
     var lvl = 0f // swing with instant attack and ~150 ms release
     var slow = 0f // and eased ~400 ms both ways, for the gentle styles
+    var beatNo = 0 // beats seen, for [SyncMode.every]
     var drum = 0 // Kick & snare: 0 = kick, 1 = snare
     var kicks = 0 // Kick & snare: moves to the next colour pair every 8
     var glint = 0f // Sparkle: seconds of white left
@@ -299,9 +319,10 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
     s.slow += (raw - s.slow) * min(1f, dt / 0.4f)
     val lvl = s.lvl
     s.flash = max(0f, s.flash - dt / (0.12f + m.speed * 0.0028f)) // linear to fully dark: 120 ms at speed 0, 400 ms at 100
-    fun onBeat() = (BEAT_LOW + (1 - BEAT_LOW) * max(s.flash, BEAT_LVL * lvl)) * s.gain
-    val loud = (LOW + (1 - LOW) * lvl) * s.gain
-    val gentle = (GENTLE_LOW + (1 - GENTLE_LOW) * s.slow) * s.gain
+    fun low(floor: Float) = max(0.1f, 1 - (1 - floor) * m.dip / 50f) // the style's own brightness dip
+    fun onBeat() = low(BEAT_LOW).let { it + (1 - it) * max(s.flash, BEAT_LVL * lvl) } * s.gain
+    val loud = low(LOW).let { it + (1 - it) * lvl } * s.gain
+    val gentle = low(GENTLE_LOW).let { it + (1 - it) * s.slow } * s.gain
     if (m.builtin) when (m.name) {
         "Kick & snare" -> {
             if (a.kick) { s.drum = 0; s.kicks++ } else if (a.snare) s.drum = 1
@@ -321,7 +342,7 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
             return scale(cyc(pal, s.target), gentle)
         }
         "Slow beat" -> {
-            if (a.beat) s.target += 0.25f // the next colour every 4 beats
+            if (a.beat) s.target += 1f / m.every // glides on to the next colour every [every] beats
             s.phase = min(floor(s.target), s.phase + dt / 0.5f) // eased over 0.5 s
             return scale(cyc(pal, s.phase), gentle)
         }
@@ -331,7 +352,7 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
         }
     }
     if (m.reacts == Reacts.BEAT) {
-        if (a.beat) { s.target += 1; s.flash = 1f }
+        if (a.beat) { if (s.beatNo++ % m.every == 0) s.target += 1; s.flash = 1f } // the hit is on every beat
     } else {
         s.target += dt * (0.3f + m.speed / 25f) * lvl
         s.flash = max(s.flash, lvl)
@@ -339,7 +360,7 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
     val ease = min(1f, dt * (1 + m.speed / 10f))
     s.phase += (s.target - s.phase) * ease
     val env = when {
-        m.motion == Motion.FLASH -> (FLASH_LOW + (1 - FLASH_LOW) * s.flash) * s.gain
+        m.motion == Motion.FLASH -> low(FLASH_LOW).let { it + (1 - it) * s.flash } * s.gain
         m.reacts == Reacts.BEAT -> onBeat()
         m.from == From.PALETTE && m.motion == Motion.DRIFT -> gentle
         else -> loud

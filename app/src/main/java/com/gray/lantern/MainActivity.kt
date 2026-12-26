@@ -206,7 +206,7 @@ class MainActivity : ComponentActivity() {
                     var page by rememberSaveable { mutableStateOf("") } // sub-page of Effects, Music or Settings
                     var glow by rememberSaveable { mutableStateOf(false) }
                     val go = { p: String -> page = p }
-                    val back = { page = if (page.startsWith("edit:")) "styles" else "" }
+                    val back = { page = if (page.startsWith("edit:") || page.startsWith("tune:")) "styles" else "" }
                     val openGlow = { glow = true }
                     BackHandler(page.isNotEmpty()) { back() }
                     BackHandler(glow) { glow = false }

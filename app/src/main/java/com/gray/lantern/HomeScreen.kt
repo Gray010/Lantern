@@ -143,12 +143,12 @@ fun HomeScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, openGlow: () -> U
     else Row(Modifier.bleed(4.dp).horizontalScroll(rememberScrollState()).height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {
         scenes.toList().forEachIndexed { i, sc ->
             val kind = sc.mode.substringBefore(':'); val m = sc.mode.substringAfter(':', "")
-            val style = if (kind == "sync") pickableModes(store.syncModes).firstOrNull { it.name == m } else null
+            val style = if (kind == "sync") pickableModes(store.syncModes, store.tuned).firstOrNull { it.name == m } else null
             val pattern = scenePattern(sc.mode)?.let(::findPattern)
             val cols = when {
                 pattern != null -> patternStripes(pattern)
                 kind == "evening" -> effectStripes(m, fade, hexRgb(sc.color))
-                style != null -> styleStripes(style, pal)
+                style != null -> styleStripes(style, pal, tunedPresets(store.tuned))
                 else -> listOf(hexRgb(sc.color))
             }
             StripeTile(sc.name, cols, Modifier.width(112.dp).fillMaxHeight(), onLong = { scenes.removeAt(i); store.scenes = scenes.toList() }) { applyScene(sc) }
