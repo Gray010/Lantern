@@ -285,11 +285,11 @@ class SmartTest {
     private fun moveOf(n: String) = PATTERNS.first { it.name == n }.move
 
     // Beats every 500 ms; returns (time, pattern) each time the pattern changes.
-    private fun colours(dj: AutoDj, from: Long, ms: Long, rms: Float = 0.3f): List<Pair<Long, String>> {
+    private fun colours(dj: AutoDj, from: Long, ms: Long, rms: Float = 0.3f, bpm: Float = 0f): List<Pair<Long, String>> {
         val out = ArrayList<Pair<Long, String>>()
         for (t in from until from + ms step 50) {
             val was = dj.style
-            dj.feed(t, au(rms, t % 500 == 0L), false)
+            dj.feed(t, au(rms, t % 500 == 0L).copy(bpm = bpm), false)
             if (dj.style != was) out.add(t to dj.style)
         }
         return out
@@ -297,26 +297,66 @@ class SmartTest {
     private fun gaps(c: List<Pair<Long, String>>) = c.zipWithNext { a, b -> b.first - a.first }
     private fun locked(id: Int) = AutoDj(Random(1), patternSuited(false)).also { it.lock = findPattern(id) }
 
-    @Test fun colourChangesFollowTheSection() {
+    @Test fun theSectionDoesNotChangeTheCount() {
         val dj = locked(0x19) // red tail
-        val groove = colours(dj, 0, 12_000)
+        val groove = colours(dj, 0, 22_000, bpm = 120f)
+        assertEquals(Section.GROOVE, dj.section)
         assertEquals("Green tail", groove[0].second)
-        assertTrue("$groove", groove.size >= 4 && gaps(groove).all { it == 2000L }) // every 4 beats
-        dj.feed(12_000, au(0.3f, true), true)
-        val peak = colours(dj, 12_050, 6000)
+        dj.feed(22_000, au(0.3f, true).copy(bpm = 120f), true)
+        val peak = colours(dj, 22_050, 6000, bpm = 120f)
         assertEquals(Section.PEAK, dj.section)
-        assertTrue("$peak", peak.size >= 4 && gaps(peak).all { it == 1000L })
-        assertTrue((groove + peak).all { moveOf(it.second) == "tail" })
-        val calm = locked(0x19)
-        colours(calm, 0, 22_000)
-        val c = colours(calm, 22_000, 9500, 0.1f).filter { it.first > 23_500 }
-        assertEquals(Section.CALM, calm.section)
-        assertTrue("$c", c.size >= 2 && gaps(c).all { it == 4000L }) // every 8 beats
+        val calm = colours(dj, 28_050, 6000, 0.1f, 120f)
+        assertEquals(Section.CALM, dj.section)
+        val all = groove + peak + calm
+        assertTrue("$all", all.size > 30 && gaps(all).all { it == 1000L }) // every 2 beats throughout
+        assertTrue(all.all { moveOf(it.second) == "tail" })
     }
 
-    @Test fun paceSlowsAndQuickensColourChanges() {
-        assertTrue(gaps(colours(locked(0x19).also { it.pace = 0 }, 0, 20_000)).all { it == 4000L })
+    @Test fun paceSetsTheBeatsBetweenColours() {
+        for ((pace, gap) in listOf(0 to 2000L, 1 to 1000L, 2 to 500L)) {
+            val c = colours(locked(0x19).also { it.pace = pace }, 0, 20_000, bpm = 120f)
+            assertTrue("$pace $c", c.size > 8 && gaps(c).all { it == gap })
+        }
+        // tempo unknown: Faster stays at 2 beats
         assertTrue(gaps(colours(locked(0x19).also { it.pace = 2 }, 0, 20_000)).all { it == 1000L })
+    }
+
+    @Test fun fasterTakesTwoBeatsOnAFastSong() {
+        val dj = locked(0x19).also { it.pace = 2 }
+        val beats = (0 until 60).map { Math.round(it * 60_000.0 / 174 / 10) * 10 }.toSet()
+        val out = ArrayList<Long>()
+        for (t in 0L until 20_000 step 10) {
+            val was = dj.style
+            dj.feed(t, au(0.3f, t in beats).copy(bpm = 174f), false)
+            if (dj.style != was) out.add(t)
+        }
+        assertTrue("$out", out.size > 20 && out.zipWithNext { a, b -> b - a }.all { it in 680L..700L })
+    }
+
+    @Test fun changesLandOnBeatOne() {
+        for ((pace, every) in listOf(0 to 4, 1 to 2)) {
+            val dj = locked(0x19).also { it.pace = pace }
+            val out = ArrayList<Long>()
+            for (t in 0L until 60_000 step 50) {
+                val was = dj.style
+                // the bass accent, so beat 1, is on the 2nd, 6th, 10th... beat
+                dj.feed(t, au(0.3f, t % 500 == 0L).copy(bass = if (t / 500 % 4 == 1L) 2f else 1f, bpm = 120f), false)
+                if (dj.style != was && t > 12_000) out.add(t)
+            }
+            assertTrue("$pace $out", out.size > 10 && out.all { (it / 500 - 1) % every == 0L })
+        }
+    }
+
+    @Test fun aMissedBeatDoesNotShiftTheGrid() {
+        val dj = locked(0x19)
+        val out = ArrayList<Long>()
+        for (t in 0L until 20_000 step 50) {
+            val was = dj.style
+            dj.feed(t, au(0.3f, t % 500 == 0L && t != 5000L && t != 9500L).copy(bpm = 120f), false)
+            if (dj.style != was) out.add(t)
+        }
+        assertTrue("$out", 5500L in out && 10_000L in out) // 9500 was due: it follows on the next beat
+        assertTrue("$out", out.filter { it != 10_000L }.all { it % 1000 == 500L })
     }
 
     // Beats every 500 ms; the times the pattern turns round.
@@ -339,6 +379,23 @@ class SmartTest {
         val peak = flips(dj, 30_050, 20_000)
         assertEquals(Section.PEAK, dj.section)
         assertTrue("$peak", peak.size >= 4 && peak.zipWithNext { a, b -> b - a }.all { it == 4000L })
+    }
+
+    @Test fun aDrumFillInAPeakTurnsItSooner() {
+        val dj = locked(0x19)
+        // a fill at the end of every 4 beats
+        fun heard(t: Long) = au(0.3f, t % 500 == 0L, kick = t % 2000 == 1700L || t % 2000 == 1900L)
+            .copy(snare = t % 2000 == 1800L || t % 2000 == 1900L, bpm = 120f)
+        for (t in 0L until 6000 step 50) dj.feed(t, heard(t), false)
+        dj.feed(6000, heard(6000), true)
+        val out = ArrayList<Long>()
+        for (t in 6050L until 20_000 step 50) {
+            val was = dj.reverse; val style = dj.style
+            dj.feed(t, heard(t), false)
+            if (dj.reverse != was) { out.add(t); assertTrue("with the colour", dj.style != style) }
+        }
+        assertEquals(Section.PEAK, dj.section)
+        assertTrue("$out", out.size >= 4 && out.zipWithNext { a, b -> b - a }.all { it == 2000L })
     }
 
     @Test fun calmNeverTurnsRound() {
