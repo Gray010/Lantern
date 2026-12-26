@@ -246,6 +246,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        Measure.stop() // its listener is on this window
         if (isFinishing && runner.running == null) ble.disconnect()
     }
 

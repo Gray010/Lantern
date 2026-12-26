@@ -2,7 +2,10 @@
 
 package com.gray.lantern
 
+import android.os.BatteryManager
 import android.os.SystemClock
+import androidx.activity.ComponentActivity
+import androidx.compose.ui.platform.LocalContext
 import kotlin.math.sqrt
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.geometry.Size
@@ -267,6 +270,58 @@ private fun PixelProbe(ble: Ble) {
     }
 }
 
+// Does a pattern still change if brightness follows it closely? 469 ms = one beat at 128 BPM.
+@Composable
+private fun GapTest(ble: Ble, runner: Runner) {
+    val scope = rememberCoroutineScope()
+    var running by remember { mutableStateOf(false) }
+    var done by remember { mutableStateOf<Int?>(null) } // the gap of the finished run, until answered
+    T("16 changes between Red and Blue running, 469 ms apart, with brightness sent the chosen gap after each. Watch the strip.", 12, Dim)
+    FlowRow(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
+        listOf(400, 300, 200, 100, 0).forEach { gap ->
+            Pill("$gap ms", false, {
+                running = true; done = null
+                scope.launch {
+                    try {
+                        runner.stop()
+                        if (!runner.powered) runner.setPower(true)
+                        delay(500)
+                        repeat(16) { i ->
+                            if (runner.running != null) return@launch
+                            ble.send("c", Cmd.effect(if (i % 2 == 0) 0x59 else 0x5D))
+                            delay(gap.toLong())
+                            ble.send("b", Cmd.bright(if (i % 2 == 0) 40 else 80))
+                            delay(469L - gap)
+                        }
+                        done = gap
+                    } finally { // also when the card is closed half way
+                        if (runner.running == null) runner.sendSaved()
+                        running = false
+                    }
+                }
+            }, enabled = ble.connected && !running)
+        }
+    }
+    done?.let { gap ->
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Every change worked", "Some were missed").forEach { verdict ->
+                Pill(verdict, false, { ble.note("GAP $gap ms: ${verdict.lowercase()}"); done = null })
+            }
+        }
+    }
+}
+
+@Composable
+private fun SpeedBattery(ble: Ble) {
+    val activity = LocalContext.current as ComponentActivity
+    T("Press Start, use the app, come back and press Stop. Unplug the charger first.", 12, Dim)
+    Pill(if (Measure.on) "Stop" else "Start", true, {
+        if (Measure.on) ble.note(Measure.stop())
+        else Measure.start(activity.window, activity.getSystemService(BatteryManager::class.java))
+    })
+    if (Measure.result.isNotEmpty()) T(Measure.result, 12, Dim, mono = true)
+}
+
 private class Exp(val id: String, val name: String, val sub: String, val brush: Brush, val glow: Color)
 
 private fun solid(c: Color) = Brush.linearGradient(listOf(c, c))
@@ -277,6 +332,8 @@ private val EXPS = listOf(
     Exp("fx", "Effect explorer", "IDs 0–255 · ◀ ▶ · Worked / Nothing", solid(Indigo), Indigo),
     Exp("mic", "Controller mic", "On/off · effects 0x80–0x87 · sensitivity", solid(Cyan), Cyan),
     Exp("rate", "Send rate test", "Writes per second, failures, delay", solid(Magenta), Magenta),
+    Exp("gap", "Pattern gap test", "How soon after a pattern brightness may follow", solid(Indigo), Indigo),
+    Exp("meter", "Speed and battery", "Frame times and battery current", solid(Cyan), Cyan),
     Exp("write", "Write type", "With / without response", solid(Color(0xFF3A5BFF)), Color(0xFF3A5BFF)),
     Exp("probe", "Pixel / segment probe", "Byte steppers · Send · Worked / Nothing", solid(Color(0xFF3DFF6A)), Color(0xFF3DFF6A)),
     Exp("raw", "Raw hex", "Tap-to-fill list of known commands", solid(Color(0xFFFF8A00)), Color(0xFFFF8A00)),
@@ -354,6 +411,8 @@ fun LabScreen(ble: Ble, store: Store, runner: Runner) {
                     "mic" -> ControllerMic(ble, store)
                     "rate" -> SendRate(ble)
                     "write" -> WriteType(ble, store)
+                    "gap" -> GapTest(ble, runner)
+                    "meter" -> SpeedBattery(ble)
                     "probe" -> PixelProbe(ble)
                     else -> RawHex(ble)
                 }
