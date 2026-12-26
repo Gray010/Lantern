@@ -334,8 +334,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val auto = sm.name == AUTO.name
                     val pat = sm.name == PATTERN_STYLE.name
                     val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
-                    if (auto) { dj.patterns = autoPats; dj.feed(now, a.rms, a.beat, drop, bpm, a.kick) }
-                    if (pat) pdj.feed(now, a.rms, a.beat, drop, bpm, a.kick)
+                    if (auto) { dj.patterns = autoPats; dj.feed(now, a.copy(bpm = bpm), drop) }
+                    if (pat) pdj.feed(now, a.copy(bpm = bpm), drop)
                     val djPat = if (auto) PATTERNS.firstOrNull { it.name == dj.style } else null // Auto picked a pattern
                     val onPat = pat || djPat != null
                     if (drop && onPat) beat = true // a drop is a full-brightness hit

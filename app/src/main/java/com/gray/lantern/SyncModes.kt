@@ -58,6 +58,7 @@ data class Audio(
     val rms: Float, val bass: Float, val mid: Float, val treble: Float, val beat: Boolean, val level: Float = rms,
     val kick: Boolean = false, val snare: Boolean = false, val hat: Boolean = false, val bpm: Float = 0f, // band onsets; bpm 0 = unknown
     val swing: Float = level, // loudness against the song's own recent range (see Swing), 0..1
+    val chroma: FloatArray? = null, // 12 pitch classes, only on a beat (see BarClock)
 )
 
 // An onset in one band: well above its recent average, at most 4 a second.

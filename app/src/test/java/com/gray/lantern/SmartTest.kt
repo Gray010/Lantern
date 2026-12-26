@@ -40,12 +40,15 @@ class SmartTest {
         assertTrue(run(d, 13_000, 1, 0.9f, 0.9f, 0.6f).isEmpty())
     }
 
+    private fun au(rms: Float, beat: Boolean, kick: Boolean = false, hat: Boolean = false) =
+        Audio(rms, 0f, 0f, 0f, beat, kick = kick, hat = hat)
+
     // 50 ms steps; a beat every 500 ms unless [beats] is false. Returns (time, style) at each change.
     private fun play(dj: AutoDj, from: Long, ms: Long, beats: Boolean = true, rms: (Long) -> Float): List<Pair<Long, String>> {
         val out = ArrayList<Pair<Long, String>>()
         for (t in from until from + ms step 50) {
             val n = dj.changes
-            dj.feed(t, rms(t - from), beats && t % 500 == 0L, false)
+            dj.feed(t, au(rms(t - from), beats && t % 500 == 0L), false)
             if (dj.changes != n) out.add(t to dj.style)
         }
         return out
@@ -91,7 +94,7 @@ class SmartTest {
     @Test fun steadyLoudnessStaysGroove() {
         val dj = AutoDj(Random(6))
         for (t in 0L until 60_000 step 50) {
-            dj.feed(t, 0.3f, t % 500 == 0L, false)
+            dj.feed(t, au(0.3f, t % 500 == 0L), false)
             assertEquals(Section.GROOVE, dj.section)
         }
     }
@@ -107,7 +110,7 @@ class SmartTest {
     @Test fun peakAfterADropEndsWhenTheMusicComesBackDown() {
         val dj = AutoDj(Random(8))
         play(dj, 0, 10_000) { 0.3f }
-        dj.feed(10_000, 0.5f, true, true)
+        dj.feed(10_000, au(0.5f, true), true)
         play(dj, 10_050, 5000) { 0.5f }
         assertEquals(Section.PEAK, dj.section)
         play(dj, 15_050, 4000) { 0.3f }
@@ -124,27 +127,39 @@ class SmartTest {
         play(dj, 0, 6000) { 0.3f }
         assertFalse(dj.cut)
         val n = dj.changes
-        dj.feed(6010, 0.9f, false, true)
+        dj.feed(6010, au(0.9f, false), true)
         assertEquals(n + 1, dj.changes)
         assertTrue(dj.cut)
         assertTrue(dj.style in SUITED.getValue(Section.PEAK))
     }
 
-    // 12 s with kicks where [kick] says, then 8 s without; loudness never changes. Returns the section at 12 s and at 20 s.
-    private fun kicks(kick: (Long) -> Boolean): Pair<Section, Section> {
-        val dj = AutoDj(Random(6)); var mid = Section.CALM
-        for (t in 0L until 20_000L step 50) {
-            if (t == 12_000L) mid = dj.section
-            dj.feed(t, 0.3f, t % 500 == 0L, false, kick = t < 12_000 && kick(t))
-        }
-        return mid to dj.section
+    // Kicks every 450 ms while [kick] says, hats while [hat] says, a beat every 500 ms; loudness never changes. Returns the section at each step.
+    private fun drums(dj: AutoDj, ms: Long, kick: (Long) -> Boolean = { it % 450 == 0L }, hat: (Long) -> Boolean): Map<Long, Section> =
+        (0L until ms step 50).associateWith { t -> dj.feed(t, au(0.3f, t % 500 == 0L, kick(t), hat(t)), false); dj.section }
+
+    @Test fun steadyKicksWithHitsArePeak() =
+        assertEquals(Section.PEAK, drums(AutoDj(Random(6)), 12_000) { it % 500 == 0L }.getValue(11_950L))
+
+    @Test fun energySaysHowBusyAPeakMustBe() {
+        assertEquals(Section.GROOVE, drums(AutoDj(Random(6)), 12_000) { false }.getValue(11_950L))
+        assertEquals(Section.PEAK, drums(AutoDj(Random(6)).also { it.energy = 100 }, 12_000) { false }.getValue(11_950L))
     }
 
-    @Test fun steadyKicksArePeakUntilTheyStop() = assertEquals(Section.PEAK to Section.GROOVE, kicks { it % 450 == 0L })
+    @Test fun kicksThatStopAreCalmAndPeakWhenTheyReturn() {
+        val s = drums(AutoDj(Random(6)), 24_000, { it % 450 == 0L && it !in 12_000L until 20_000L }) { it % 500 == 0L }
+        assertEquals(Section.PEAK, s.getValue(11_950L))
+        assertEquals(Section.CALM, s.getValue(15_000L))
+        assertEquals(Section.PEAK, s.getValue(22_500L))
+    }
+
+    @Test fun hitsSpeedingUpWithoutTheKickAreABuild() {
+        val s = drums(AutoDj(Random(6)), 18_000, { it < 12_000 && it % 450 == 0L }) { if (it < 14_000) it % 500 == 0L else it % 200 == 0L }
+        assertEquals(Section.BUILD, s.getValue(15_500L))
+    }
 
     @Test fun unevenOrSlowKicksAreNotPeak() {
-        assertEquals(Section.GROOVE, kicks { it % 900 == 0L || it % 900 == 300L }.first)
-        assertEquals(Section.GROOVE, kicks { it % 900 == 0L }.first)
+        for (kick in listOf<(Long) -> Boolean>({ it % 900 == 0L || it % 900 == 300L }, { it % 900 == 0L }))
+            assertEquals(Section.GROOVE, drums(AutoDj(Random(6)), 12_000, kick) { it % 500 == 0L }.getValue(11_950L))
     }
 
     private val everyHue = listOf(rgbF(255, 0, 64), rgbF(255, 138, 0), rgbF(255, 230, 0), rgbF(61, 255, 106), rgbF(0, 240, 255), rgbF(58, 91, 255), rgbF(176, 0, 255), rgbF(255, 0, 168)) // the default sync palette

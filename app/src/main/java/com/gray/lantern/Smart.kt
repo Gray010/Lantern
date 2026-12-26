@@ -3,6 +3,7 @@ package com.gray.lantern
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 // Pure logic for drop detection, the Auto mode and colour extraction (no Android imports so SmartTest can run on the JVM).
@@ -44,9 +45,9 @@ class DropDetector {
 enum class Section(val label: String) { CALM("calm part"), GROOVE("groove"), BUILD("build-up"), PEAK("peak") }
 
 val SUITED = mapOf(
-    Section.CALM to listOf("Ember", "Smooth flow", "Tempo wash"),
-    Section.GROOVE to listOf("Pulse", "Spectrum", "Sparkle"),
-    Section.BUILD to listOf("Sparkle", "Tempo wash"),
+    Section.CALM to listOf("Slow beat", "Tempo wash"),
+    Section.GROOVE to listOf("Pulse", "Kick & snare"),
+    Section.BUILD to listOf("Tempo wash", "Pulse"),
     Section.PEAK to listOf("Beat flash", "Kick & snare", "Pulse"),
 )
 
@@ -73,7 +74,7 @@ fun patternsFor(pal: List<FloatArray>): Map<Section, List<String>> {
     return m + (Section.PEAK to m.getValue(Section.PEAK).ifEmpty { m.getValue(Section.BUILD) })
 }
 
-// The Auto mode: compares the last ~2 s of loudness with the last ~20 s and picks a suited preset (or pattern).
+// The Auto mode: kicks, drum hits and bass say which part of the song this is (loudness only as a fallback), then it picks a suited preset (or pattern).
 class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<Section, List<String>> = SUITED) {
     var style = "Pulse"; private set
     var patterns: Map<Section, List<String>> = emptyMap() // patterns Auto may mix in, by section
@@ -84,7 +85,15 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
     private var acc = 0f; private var n = 0; private var binStart = 0L
     private val beats = ArrayDeque<Long>() // last 4 s
     private val kicks = ArrayDeque<Long>() // last 4 s
+    private val hits = ArrayDeque<Long>() // snare or hat, last 4 s
     private var steadyUntil = -1L // kicks evenly spaced until here
+    private var steadyAt = -1L // last time they were, -1 = never in this run
+    private var steadyGap = 0L // their spacing then
+    private var lastKick = -1L
+    private val bass = ArrayDeque<Float>() // mean bass per 250 ms, last 1 s
+    private var accBass = 0f
+    private var bassRef = 0f // highest 1 s bass, fading over about 30 s
+    var energy = 50 // 0..100: higher reaches peak more easily
     private var start = -1L
     private var since = 0L
     private var shown = Section.GROOVE // the section the current style was picked in
@@ -96,23 +105,22 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
     private var peakRef = 0f
     private var dropAt = -1L // a drop whose peak loudness is still being measured
 
-    fun feed(now: Long, rms: Float, beat: Boolean, drop: Boolean, bpm: Float = 0f, kick: Boolean = false) {
+    fun feed(now: Long, a: Audio, drop: Boolean) {
         if (start < 0) { start = now; binStart = now }
-        acc += rms; n++
+        acc += a.rms; accBass += a.bass; n++
         val binDone = now - binStart >= 250
         if (binDone) {
             bins.addLast(acc / n); if (bins.size > 80) bins.removeFirst()
-            acc = 0f; n = 0; binStart = now
+            bass.addLast(accBass / n); if (bass.size > 4) bass.removeFirst()
+            bassRef = max(bass.sum() / bass.size, bassRef * 0.9917f) // 30 s at 4 bins a second
+            acc = 0f; accBass = 0f; n = 0; binStart = now
         }
-        if (beat) beats.addLast(now)
-        while (beats.isNotEmpty() && beats.first() < now - 4000) beats.removeFirst()
-        if (kick) kicks.addLast(now)
-        while (kicks.isNotEmpty() && kicks.first() < now - 4000) kicks.removeFirst()
-        if (kick && kicks.size >= 7) {
-            val gaps = kicks.zipWithNext { a, b -> b - a }.sorted()
-            val mid = gaps[gaps.size / 2]
-            if (gaps.count { abs(it - mid) <= mid * 0.15 } >= gaps.size * 0.7) steadyUntil = now + 2500
-        }
+        if (a.beat) beats.addLast(now)
+        if (a.snare || a.hat) hits.addLast(now)
+        if (a.kick) { kicks.addLast(now); lastKick = now }
+        for (q in listOf(beats, hits, kicks)) while (q.isNotEmpty() && q.first() < now - 4000) q.removeFirst()
+        if (a.kick) steady(now)
+        if (now < steadyUntil) steadyAt = now
         if (drop) {
             section = Section.PEAK; candidate = Section.PEAK; candidateAt = now; peakAt = now; noPeakUntil = 0; dropAt = now
             change(now, true)
@@ -122,7 +130,7 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
             if (dropAt >= 0 && now - dropAt >= 2000) { peakRef = mean(0, 8) ?: 0f; dropAt = -1 } // the 2 s after the drop
             val seen = classify(now)
             if (seen != candidate) { candidate = seen; candidateAt = now }
-            if (seen != section && now - candidateAt >= 750) {
+            if (seen != section && now - candidateAt >= 500) {
                 section = seen
                 if (seen == Section.BUILD) buildAt = now
                 if (seen == Section.PEAK) { peakAt = now; peakRef = mean(0, 8) ?: 0f; dropAt = -1 }
@@ -130,12 +138,12 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
         }
         // 32 beats per style, or right after the section changes. 15 s + 1 s to find a beat: never over 16 s.
         val wait = when {
-            section == shown -> if (bpm > 0f) (32 * 60_000 / bpm).toLong().coerceIn(8_000L, 15_000L) else 12_000L
+            section == shown -> if (a.bpm > 0f) (32 * 60_000 / a.bpm).toLong().coerceIn(8_000L, 15_000L) else 12_000L
             section == Section.PEAK -> 1000L
             else -> 2000L
         }
         val gone = style !in suited.getValue(shown) && style !in patterns[shown].orEmpty() // a pattern no longer allowed
-        if ((changes == 0 || gone || now - since >= wait) && (beat || now - (beats.lastOrNull() ?: start) >= 1000)) change(now, false)
+        if ((changes == 0 || gone || now - since >= wait) && (a.beat || now - (beats.lastOrNull() ?: start) >= 1000)) change(now, false)
     }
 
     // 0..1 through a build-up (about 8 s), null outside one.
@@ -151,6 +159,20 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
         return s / (to - from)
     }
 
+    // Seven evenly spaced kicks start it; after that, three at the same spacing are enough (a short break). It ends 3 gaps after the last kick.
+    private fun steady(now: Long) {
+        val gaps = kicks.zipWithNext { a, b -> b - a }
+        fun near(g: Long, to: Long) = abs(g - to) <= to * 0.15
+        if (kicks.size >= 7) {
+            val mid = gaps.sorted()[gaps.size / 2]
+            if (gaps.count { near(it, mid) } >= gaps.size * 0.7) { steadyGap = mid; steadyUntil = now + 3 * mid; return }
+        }
+        if (recentSteady(now) && gaps.size >= 2 && gaps.takeLast(2).all { near(it, steadyGap) })
+            steadyUntil = now + 3 * steadyGap
+    }
+
+    private fun recentSteady(now: Long) = steadyAt >= 0 && now - steadyAt < 30_000
+
     private fun classify(now: Long): Section {
         if (bins.size < 8) return Section.GROOVE
         val short = mean(0, 8)!! // last 2 s
@@ -158,16 +180,29 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
         val earlier = mean(16, 8)
         val loud = bins.filter { it >= QUIET }.sorted()
         val median = if (loud.isEmpty()) 0f else loud[loud.size / 2]
-        if (beats.isEmpty() || short < 0.75f * median) return Section.CALM
-        val steady = now < steadyUntil
-        if (steady) peakRef = Float.MAX_VALUE // so the hold below cannot keep the peak once the kicks stop
-        if (!steady && section == Section.PEAK && now - peakAt >= 45_000) noPeakUntil = now + 10_000 // had its turn: stay out a while
-        val peakOk = now >= noPeakUntil
-        if (section == Section.PEAK && peakOk && (dropAt >= 0 || short >= peakRef * 0.9f)) return Section.PEAK
+        val had = recentSteady(now)
+        // a song with a kick has to get much quieter: its claps and hats swing the loudness
+        if (beats.isEmpty() || short < (if (had) 0.6f else 0.75f) * median) return Section.CALM
+        if (dropAt >= 0) return Section.PEAK
         val rising = mean(0, 4)!! > mean(4, 4)!! * 1.04f
         val jump = before != null && short > before * 1.4f
-        if (rising && !jump && before != null && earlier != null && short > before * 1.06f && before > earlier * 1.06f) return Section.BUILD
-        if (steady) return Section.PEAK
+        val build = rising && !jump && before != null && earlier != null && short > before * 1.06f && before > earlier * 1.06f
+        if (had && now - lastKick >= 2000) { // the kick dropped out
+            val late = hits.count { it > now - 2000 }
+            return if (late >= hits.size - late + 2 || build) Section.BUILD else Section.CALM
+        }
+        if (build) return Section.BUILD
+        if (now < steadyUntil) {
+            peakRef = Float.MAX_VALUE // so the hold below cannot keep the peak once the kicks stop
+            val busy = hits.size >= (6 * (1 - energy / 100f)).roundToInt()
+            val heavy = bass.sum() / bass.size >= (0.9f - 0.4f * energy / 100f) * bassRef
+            return if (busy && heavy) Section.PEAK else Section.GROOVE
+        }
+        if (kicks.size >= 4) return Section.GROOVE
+        // hardly any kick to go by: loudness
+        if (section == Section.PEAK && now - peakAt >= 45_000) noPeakUntil = now + 10_000 // had its turn: stay out a while
+        val peakOk = now >= noPeakUntil
+        if (section == Section.PEAK && peakOk && short >= peakRef * 0.9f) return Section.PEAK
         if (peakOk && (!rising || jump) && short > median * 1.15f) return Section.PEAK
         return Section.GROOVE
     }
