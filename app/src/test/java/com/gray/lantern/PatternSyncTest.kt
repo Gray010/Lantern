@@ -83,7 +83,7 @@ class PatternSyncTest {
     @Test fun djPlaysPatterns() {
         val suited = patternSuited(true)
         val dj = AutoDj(Random(1), suited)
-        for (t in 0L..30_000L step 50) dj.feed(t, soft.copy(rms = 0.3f, beat = t % 500 == 0L), false)
+        for (t in 0L..30_000L step 50) dj.feed(t, soft.copy(rms = if (t < 20_000) 0.3f else 0.1f, beat = t % 500 == 0L), false) // a quieter part
         assertTrue(dj.changes >= 2); assertTrue(dj.style in suited.getValue(dj.section))
     }
 }

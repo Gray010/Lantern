@@ -40,15 +40,19 @@ class SmartTest {
         assertTrue(run(d, 13_000, 1, 0.9f, 0.9f, 0.6f).isEmpty())
     }
 
-    private fun au(rms: Float, beat: Boolean, kick: Boolean = false, hat: Boolean = false) =
-        Audio(rms, 0f, 0f, 0f, beat, kick = kick, hat = hat)
+    private fun au(rms: Float, beat: Boolean, kick: Boolean = false, hat: Boolean = false, chroma: FloatArray? = null) =
+        Audio(rms, 0f, 0f, 0f, beat, kick = kick, hat = hat, chroma = chroma)
+
+    private fun note(i: Long) = FloatArray(12).also { it[(i % 12).toInt()] = 1f }
 
     // 50 ms steps; a beat every 500 ms unless [beats] is false. Returns (time, style) at each change.
-    private fun play(dj: AutoDj, from: Long, ms: Long, beats: Boolean = true, rms: (Long) -> Float): List<Pair<Long, String>> {
+    private fun play(
+        dj: AutoDj, from: Long, ms: Long, beats: Boolean = true, chroma: (Long) -> FloatArray? = { null }, rms: (Long) -> Float,
+    ): List<Pair<Long, String>> {
         val out = ArrayList<Pair<Long, String>>()
         for (t in from until from + ms step 50) {
             val n = dj.changes
-            dj.feed(t, au(rms(t - from), beats && t % 500 == 0L), false)
+            dj.feed(t, au(rms(t - from), beats && t % 500 == 0L, chroma = chroma(t)), false)
             if (dj.changes != n) out.add(t to dj.style)
         }
         return out
@@ -77,17 +81,38 @@ class SmartTest {
         assertTrue(dj.style in SUITED.getValue(Section.CALM))
     }
 
-    @Test fun autoNeverRepeatsTheLastStyleAndCapsAt16Seconds() {
-        for (beats in listOf(true, false)) {
-            val c = play(AutoDj(Random(3)), 0, 600_000, beats) { 0.3f }
-            assertTrue(c.size >= 37)
-            c.zipWithNext { a, b -> assertTrue("${b.first - a.first}", b.first - a.first <= 16_000) }
-            c.zipWithNext { a, b -> assertTrue(a.second != b.second) }
-        }
+    @Test fun aSteadySongKeepsItsFirstStyle() {
+        assertEquals(1, play(AutoDj(Random(3)), 0, 600_000, chroma = { note(0) }) { 0.3f }.size)
+        // with no beats at all there is one more, when the part is found to be calm
+        assertEquals(2, play(AutoDj(Random(3)), 0, 600_000, beats = false) { 0.3f }.size)
     }
 
+    @Test fun aNewSoundChangesTheStyleWithin12Beats() {
+        val dj = AutoDj(Random(3))
+        play(dj, 0, 32_000, chroma = { note(0) }) { 0.3f } // 64 beats
+        assertEquals(1, dj.changes)
+        play(dj, 32_000, 6000, chroma = { note(5) }) { 0.3f }
+        assertEquals(2, dj.changes)
+    }
+
+    @Test fun aRepeatingChordLoopIsNotANewSound() =
+        assertEquals(1, play(AutoDj(Random(3)), 0, 600_000, chroma = { note(it / 2000 % 4) }) { 0.3f }.size) // 4 chords, 4 beats each
+
+    @Test fun louderAndQuieterPartsStillChange() {
+        val dj = AutoDj(Random(3))
+        play(dj, 0, 20_000) { 0.3f }
+        assertEquals(1, dj.changes)
+        play(dj, 20_000, 5000) { 0.1f }
+        assertTrue(dj.changes >= 2 && dj.style in SUITED.getValue(Section.CALM))
+    }
+
+    // A new note every 24 s: something for Auto to change on.
+    private val changing: (Long) -> FloatArray? = { note(it / 24_000) }
+
     @Test fun grooveOrderIsNotAFixedCycle() {
-        val s = play(AutoDj(Random(3)), 0, 600_000) { 0.3f }.map { it.second }
+        val s = play(AutoDj(Random(3)), 0, 2_400_000, chroma = changing) { 0.3f }.map { it.second }
+        assertTrue("${s.size}", s.size > 50)
+        s.zipWithNext { a, b -> assertTrue(a != b) }
         assertTrue(s.windowed(3).any { it[0] == it[2] }) // a fixed 3-cycle never goes A B A
     }
 
@@ -209,7 +234,7 @@ class SmartTest {
     }
     @Test fun autoMixesPatternsAboutHalfTheTime() {
         val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue, true) }
-        val s = play(dj, 0, 600_000) { 0.3f }.map { it.second }
+        val s = play(dj, 0, 4_800_000, chroma = changing) { 0.3f }.map { it.second }
         val share = s.count { n -> PRESETS.none { it.name == n } } / s.size.toDouble()
         assertTrue("$share", share in 0.3..0.7)
         s.zipWithNext { a, b -> assertTrue(a != b) }
@@ -217,7 +242,7 @@ class SmartTest {
     @Test fun aPatternThatNoLongerFitsIsLeftOnTheNextBeat() {
         val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue, true) }
         var t = 0L
-        while (PRESETS.any { it.name == dj.style } && t < 300_000) { play(dj, t, 500) { 0.3f }; t += 500 }
+        while (PRESETS.any { it.name == dj.style } && t < 600_000) { play(dj, t, 500, chroma = changing) { 0.3f }; t += 500 }
         assertTrue(PRESETS.none { it.name == dj.style })
         dj.patterns = emptyMap()
         play(dj, t, 550) { 0.3f }

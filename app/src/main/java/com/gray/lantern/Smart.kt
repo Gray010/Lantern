@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sqrt
 import kotlin.random.Random
 
 // Pure logic for drop detection, the Auto mode and colour extraction (no Android imports so SmartTest can run on the JVM).
@@ -74,6 +75,35 @@ class BarClock {
         }
 }
 
+// Has the music itself changed? Compares the notes and the bass/mid/treble balance of the last 8 beats with the 16 before.
+class Novelty {
+    private val hist = ArrayDeque<FloatArray>() // 12 notes + 3 band shares per beat, last 24
+    private val past = ArrayDeque<Float>() // last 64 differences: what is normal for this song
+
+    // One call per heard beat; [near] a phrase boundary it takes less to count as new.
+    fun beat(a: Audio, near: Boolean): Boolean {
+        val sum = a.bass + a.mid + a.treble
+        val v = FloatArray(15)
+        a.chroma?.copyInto(v)
+        if (sum > 0f) { v[12] = a.bass / sum; v[13] = a.mid / sum; v[14] = a.treble / sum }
+        hist.addLast(v); if (hist.size > 24) hist.removeFirst()
+        if (hist.size < 24) return false
+        var d = 0f
+        for (i in 0 until 15) {
+            var new = 0f; var old = 0f
+            hist.forEachIndexed { j, x -> if (j < 16) old += x[i] else new += x[i] }
+            d += abs(new / 8 - old / 16) / 2
+        }
+        val mean = if (past.isEmpty()) 0f else past.sum() / past.size
+        val dev = if (past.isEmpty()) 0f else sqrt(past.sumOf { ((it - mean) * (it - mean)).toDouble() }.toFloat() / past.size)
+        // 16 earlier values first, or the chord loop a song opens with would pass for a change
+        val fresh = past.size >= 16 && d > 0.12f && d > mean + (if (near) 1.7f else 2.5f) * dev
+        past.addLast(d); if (past.size > 64) past.removeFirst()
+        if (fresh) hist.clear() // so one change cannot fire twice
+        return fresh
+    }
+}
+
 enum class Section(val label: String) { CALM("calm part"), GROOVE("groove"), BUILD("build-up"), PEAK("peak") }
 
 val SUITED = mapOf(
@@ -133,7 +163,9 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
     private val bar = BarClock()
     private var lastBeat = -1L
     private var sinceBeats = 0 // since the last change
-    private var waited = 0 // beats spent waiting for beat 1 after a section change
+    private var waited = 0 // beats spent waiting for beat 1 after a section or sound change
+    private val novelty = Novelty()
+    private var fresh = false // the sound changed and the style has not followed yet
     var pace = 1 // pattern colour changes: 0 slower, 1 normal, 2 faster
     var lock: Pattern? = null // Patterns style: keep this movement, only the colour steps
         set(v) { if (v != null && v !== field) style = v.name; field = v }
@@ -169,6 +201,9 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
             bar.skip(step - 1); bar.beat(a.bass, a.chroma)
             sinceBeats += step; sinceColour += step; lastBeat = now
         }
+        // within a beat of 8, 16, 24... beats since the last change: where songs tend to turn
+        val near = sinceBeats % 8 in listOf(7, 0, 1)
+        if (counted && !a.guess && novelty.beat(a, near)) fresh = true
         if (a.beat && !a.guess) beats.addLast(now) // filled-in beats never keep a section alive
         if (a.snare || a.hat) hits.addLast(now)
         if (a.snare && !a.guess) snares.addLast(now)
@@ -185,24 +220,22 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
             if (dropAt >= 0 && now - dropAt >= 2000) { peakRef = mean(0, 8) ?: 0f; dropAt = -1 } // the 2 s after the drop
             val seen = classify(now)
             if (seen != candidate) { candidate = seen; candidateAt = now }
-            if (seen != section && now - candidateAt >= 500) {
+            if (seen != section && now - candidateAt >= (if (near) 250 else 500)) {
                 section = seen
                 if (seen == Section.BUILD) buildAt = now
                 if (seen == Section.PEAK) { peakAt = now; peakRef = mean(0, 8) ?: 0f; dropAt = -1 }
             }
         }
-        // Within a section a style lasts 16 beats (if that is 8 s) or 32, never over 16 s. A new section takes over on beat 1.
-        val elapsed = now - since
+        // A style changes only for a musical reason: a new section or a new sound, on beat 1 when that is close.
         val moved = section != shown
-        if (!moved) waited = 0
+        val due = moved || fresh
+        if (!due) waited = 0
         val gone = style !in suited.getValue(shown) && style !in patterns[shown].orEmpty() // a pattern no longer allowed
         val go = if (a.beat) {
-            changes == 0 || gone || elapsed >= 15_000 ||
-                if (moved) section == Section.PEAK || bar.one != false || waited++ >= 3
-                else sinceBeats >= 32 || (sinceBeats >= 16 && sinceBeats - step < 16 && elapsed >= 8_000)
+            changes == 0 || gone || due && ((moved && section == Section.PEAK) || bar.one != false || waited++ >= 3)
         } else {
             now - (if (lastBeat < 0) start else lastBeat) >= 1000 && // no beat to wait for
-                (changes == 0 || gone || elapsed >= (if (moved) 2_000 else 12_000))
+                (changes == 0 || gone || (moved && now - since >= 2_000))
         }
         if (go && lock == null) change(now, false) else if (a.beat) recolour(now)
     }
@@ -296,7 +329,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
         // never the same style twice running; no coin without patterns, so the sequence is then unchanged
         val pool = if (pats.isNotEmpty() && rnd.nextBoolean()) pats else fresh(suited.getValue(section))
         style = pool[rnd.nextInt(pool.size)]
-        shown = section; since = now; sinceBeats = 0; waited = 0; sinceColour = 0; colourAt = now; changes++; cut = drop
+        shown = section; since = now; sinceBeats = 0; waited = 0; fresh = false; sinceColour = 0; colourAt = now; changes++; cut = drop
     }
 }
 
