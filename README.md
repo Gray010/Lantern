@@ -29,6 +29,8 @@ Set the power, brightness and colour. Save colours as presets, or save a scene w
 
 There are eight evening effects: Candle, Fireplace, Lava lamp, Slow fade, Breathing, Breathing guide, Ocean and Aurora. They keep running with the screen off.
 
+The Patterns page plays the moving, multi-colour patterns built into the controller, picked by name. You can change their speed and direction, and save one in a scene. The controller runs them itself, so their colours can't be changed.
+
 ### Music
 
 Lantern can follow the microphone, the audio playing on the phone, or the colours on the screen. Apps with protected video, such as Netflix, show up as black in screen mode.
@@ -36,16 +38,23 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Style | What the strip does |
 |---|---|
 | Auto | Picks a style to suit the music |
+| Patterns | Plays the controller's moving patterns, with brightness on the beat and speed from the tempo |
 | Pulse | New colour on each beat |
-| Kick & snare | One colour for each drum |
-| Sparkle | White glints on hi-hats |
+| Kick & snare | A colour for each drum, moving to a new pair every 8 kicks |
+| Sparkle | Slowly drifting colour with white glints on hi-hats |
 | Tempo wash | Glides through your colours at the song's tempo |
 | Ember | Slow warm glow that rises with the volume |
 | Spectrum | Colour follows bass, mid and treble |
 | Beat flash | Bright hit, quick fade |
 | Smooth flow | Drifts with the volume |
 
-Auto compares the last few seconds of the song with the last twelve to tell a calm part from a groove, a build-up or a peak. It then changes style on a beat, or straight away on a drop.
+Auto compares the last few seconds of the song with the last twenty to tell a calm part from a groove, a build-up or a peak; steady kicks also count as a peak. It changes style on a beat when the part changes, and otherwise every 8 to 15 seconds. A drop changes it straight away.
+
+Auto also mixes in the controller's moving patterns, about half the time, choosing only ones close to your sync colours (or the album cover's). A pattern cannot be crossfaded, so it starts and ends with a hard cut. Turn off "Include patterns" on the Music screen to leave them out.
+
+With phone audio, the Light delay slider holds the lights back to match a Bluetooth speaker.
+
+Patterns picks a pattern for each part of the song, or you can lock one.
 
 You can also build your own styles, choose the sync colours, or take them from a photo or the current album cover.
 
@@ -77,4 +86,4 @@ The app is written in Kotlin with Jetpack Compose. The code is in [`app/src/main
 
 ## Credits
 
-Beat detection uses [TarsosDSP](https://github.com/JorenSix/TarsosDSP), and tempo tracking uses [aubio](https://github.com/aubio/aubio). Both are GPL-3.0 and their source is included here. The fonts are Outfit and Inter.
+Beat detection uses [TarsosDSP](https://github.com/JorenSix/TarsosDSP), and tempo tracking uses [aubio](https://github.com/aubio/aubio). Both are GPL-3.0 and their source is included here. The fonts are Outfit and Inter. Pattern numbers and names come from [lotus-lamp-rs](https://github.com/bombpersons/lotus-lamp-rs) (MIT, Copyright (c) 2026 bombpersons).

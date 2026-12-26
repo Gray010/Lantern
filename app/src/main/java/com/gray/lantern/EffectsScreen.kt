@@ -55,24 +55,38 @@ fun HueSatDialog(title: String, initial: String, onDone: (String) -> Unit, onDis
     )
 }
 
+// [page] is "" (Effects) or "patterns".
 @Composable
-fun EffectsScreen(store: Store, runner: Runner, ui: Ui, openGlow: () -> Unit) {
+fun EffectsScreen(ble: Ble, store: Store, runner: Runner, ui: Ui, page: String, go: (String) -> Unit, back: () -> Unit, openGlow: () -> Unit) {
+    if (page == "patterns") PatternsPage(ble, store, runner, back) else EffectsPage(store, runner, ui, go, openGlow)
+}
+
+@Composable
+private fun EffectsPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit, openGlow: () -> Unit) {
     val run = runner.running
+    val active = run != null || runner.pattern != null
     Lamp(runner.light, runner.powered, openGlow) {
         Row(Modifier.fillMaxWidth().padding(top = 116.dp, bottom = 8.dp), Arrangement.spacedBy(12.dp), Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Title(if (run == null) "No effect" else nowName(runner, store))
+                Title(if (!active) "No effect" else nowName(runner, store))
                 T(
-                    if (run == null) "Tap one to run it" else EFFECTS.firstOrNull { it.first == run }?.second ?: "Sync is running",
+                    when {
+                        run != null -> EFFECTS.firstOrNull { it.first == run }?.second ?: "Sync is running"
+                        active -> "Controller pattern"
+                        else -> "Tap one to run it"
+                    },
                     modifier = Modifier.padding(top = 8.dp),
                 )
             }
-            if (run != null) Btn("Stop", { runner.stop() })
+            if (active) Btn("Stop", { runner.stop() })
         }
     }
 
+    SectionHead("Patterns", "See all") { go("patterns") }
+    T("Multi-colour patterns the controller runs itself.", 12, Dim)
+
     var mspeed by remember { mutableIntStateOf(store.mspeed) }
-    Labeled("Speed", "$mspeed%") { GSlider(mspeed.toFloat(), 1f..100f, "Mode speed") { mspeed = it.toInt(); store.mspeed = mspeed } }
+    Labeled("Effect speed", "$mspeed%") { GSlider(mspeed.toFloat(), 1f..100f, "Mode speed") { mspeed = it.toInt(); store.mspeed = mspeed } }
 
     val fade = remember { mutableStateListOf(*store.fade.toTypedArray()) }
     val stripes = remember(fade.toList(), store.color) {

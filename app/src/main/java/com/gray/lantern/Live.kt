@@ -56,6 +56,16 @@ class LiveTracker(private val src: String) {
     }
 }
 
+// Paces sends: the due time advances by [gap], so 23 ms audio blocks still average the asked rate; after a stall it starts over.
+class Pacer(private val gap: Long) {
+    private var due = 0L
+    fun ready(now: Long): Boolean {
+        if (now < due) return false
+        due = if (now - due > gap) now + gap else due + gap
+        return true
+    }
+}
+
 // Synthetic 120 BPM source for the mode preview: a beat every 500 ms (kick and snare alternate); beat is true on the step that crosses a kick.
 fun fakeAudio(ms: Long, prev: Long): Audio {
     val k = exp(-(ms % 500) / 150f)

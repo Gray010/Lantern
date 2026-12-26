@@ -27,11 +27,15 @@ fun GlowScreen(runner: Runner, store: Store, onClose: () -> Unit) {
     val c = lerp(accentOf(runner.light), Void, if (runner.powered) 0.35f else 0.9f)
     val sub = when (runner.running) {
         MIC -> listOfNotNull(
-            if (runner.syncMode.name == AUTO.name) "Auto, ${runner.autoSection.label}" else "Music sync",
+            when (runner.syncMode.name) {
+                AUTO.name -> "Auto, ${runner.autoSection.label}"
+                PATTERN_STYLE.name -> "Patterns, ${runner.autoSection.label}"
+                else -> "Music sync"
+            },
             runner.live.bpm.takeIf { it > 0 }?.let { "$it BPM" },
         ).joinToString(", ")
         SCREEN -> "Screen sync"
-        null -> "Static colour"
+        null -> if (runner.pattern != null) "Controller pattern" else "Static colour"
         else -> "Evening effect"
     }
     Box(
@@ -50,7 +54,7 @@ fun GlowScreen(runner: Runner, store: Store, onClose: () -> Unit) {
             Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(MARGIN),
             Arrangement.spacedBy(24.dp), Alignment.CenterHorizontally,
         ) {
-            if (runner.running != null) Btn("Stop", { runner.stop() }, Modifier.size(104.dp))
+            if (runner.running != null || runner.pattern != null) Btn("Stop", { runner.stop() }, Modifier.size(104.dp))
             Box(Modifier.heightIn(min = 48.dp).press(onClose), Alignment.Center) { T("Swipe down to close", 13) }
         }
     }

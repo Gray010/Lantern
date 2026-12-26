@@ -74,13 +74,44 @@ class SmartTest {
         assertTrue(dj.style in SUITED.getValue(Section.CALM))
     }
 
-    @Test fun autoNeverRepeatsTheLastTwoAndCapsAt28Seconds() {
+    @Test fun autoNeverRepeatsTheLastStyleAndCapsAt16Seconds() {
         for (beats in listOf(true, false)) {
             val c = play(AutoDj(Random(3)), 0, 600_000, beats) { 0.3f }
-            assertTrue(c.size >= 21)
-            c.zipWithNext { a, b -> assertTrue("${b.first - a.first}", b.first - a.first <= 28_000) }
-            c.windowed(3).forEach { w -> assertEquals(3, w.map { it.second }.toSet().size) }
+            assertTrue(c.size >= 37)
+            c.zipWithNext { a, b -> assertTrue("${b.first - a.first}", b.first - a.first <= 16_000) }
+            c.zipWithNext { a, b -> assertTrue(a.second != b.second) }
         }
+    }
+
+    @Test fun grooveOrderIsNotAFixedCycle() {
+        val s = play(AutoDj(Random(3)), 0, 600_000) { 0.3f }.map { it.second }
+        assertTrue(s.windowed(3).any { it[0] == it[2] }) // a fixed 3-cycle never goes A B A
+    }
+
+    @Test fun steadyLoudnessStaysGroove() {
+        val dj = AutoDj(Random(6))
+        for (t in 0L until 60_000 step 50) {
+            dj.feed(t, 0.3f, t % 500 == 0L, false)
+            assertEquals(Section.GROOVE, dj.section)
+        }
+    }
+
+    @Test fun aQuarterLouderIsAPeak() {
+        val dj = AutoDj(Random(7))
+        play(dj, 0, 20_000) { 0.3f }
+        play(dj, 20_000, 5000) { 0.375f }
+        assertEquals(Section.PEAK, dj.section)
+        assertTrue(dj.style in SUITED.getValue(Section.PEAK))
+    }
+
+    @Test fun peakAfterADropEndsWhenTheMusicComesBackDown() {
+        val dj = AutoDj(Random(8))
+        play(dj, 0, 10_000) { 0.3f }
+        dj.feed(10_000, 0.5f, true, true)
+        play(dj, 10_050, 5000) { 0.5f }
+        assertEquals(Section.PEAK, dj.section)
+        play(dj, 15_050, 4000) { 0.3f }
+        assertEquals(Section.GROOVE, dj.section)
     }
 
     @Test fun autoChangesOnABeat() {
@@ -97,6 +128,56 @@ class SmartTest {
         assertEquals(n + 1, dj.changes)
         assertTrue(dj.cut)
         assertTrue(dj.style in SUITED.getValue(Section.PEAK))
+    }
+
+    // 12 s with kicks where [kick] says, then 8 s without; loudness never changes. Returns the section at 12 s and at 20 s.
+    private fun kicks(kick: (Long) -> Boolean): Pair<Section, Section> {
+        val dj = AutoDj(Random(6)); var mid = Section.CALM
+        for (t in 0L until 20_000L step 50) {
+            if (t == 12_000L) mid = dj.section
+            dj.feed(t, 0.3f, t % 500 == 0L, false, kick = t < 12_000 && kick(t))
+        }
+        return mid to dj.section
+    }
+
+    @Test fun steadyKicksArePeakUntilTheyStop() = assertEquals(Section.PEAK to Section.GROOVE, kicks { it % 450 == 0L })
+
+    @Test fun unevenOrSlowKicksAreNotPeak() {
+        assertEquals(Section.GROOVE, kicks { it % 900 == 0L || it % 900 == 300L }.first)
+        assertEquals(Section.GROOVE, kicks { it % 900 == 0L }.first)
+    }
+
+    private val everyHue = listOf(rgbF(255, 0, 64), rgbF(255, 138, 0), rgbF(255, 230, 0), rgbF(61, 255, 106), rgbF(0, 240, 255), rgbF(58, 91, 255), rgbF(176, 0, 255), rgbF(255, 0, 168)) // the default sync palette
+    private fun colsOf(n: String) = PATTERNS.first { it.name == n }.cols
+
+    @Test fun patternsMatchThePalette() {
+        val m = patternsFor(listOf(rgbF(255, 0, 0), rgbF(0, 0, 255)))
+        assertTrue(m.values.flatten().all { n -> colsOf(n).all { it in "RBW" } && colsOf(n) != "W" })
+        assertTrue(m.getValue(Section.GROOVE).isNotEmpty() && m.getValue(Section.CALM).isEmpty())
+        assertTrue(m.getValue(Section.PEAK).isNotEmpty()) // no peak pattern fits, so running ones
+        assertEquals(m.getValue(Section.BUILD), m.getValue(Section.PEAK))
+    }
+    @Test fun orangeIsRedAndYellow() =
+        assertTrue("Red-yellow gradual" in patternsFor(listOf(rgbF(255, 128, 0))).getValue(Section.CALM))
+    @Test fun rainbowsNeedEveryHue() {
+        assertEquals(9, patternsFor(everyHue).getValue(Section.PEAK).size)
+        assertTrue(patternsFor(everyHue.take(4)).values.flatten().none { '7' in colsOf(it) })
+    }
+    @Test fun autoMixesPatternsAboutHalfTheTime() {
+        val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue) }
+        val s = play(dj, 0, 600_000) { 0.3f }.map { it.second }
+        val share = s.count { n -> PRESETS.none { it.name == n } } / s.size.toDouble()
+        assertTrue("$share", share in 0.3..0.7)
+        s.zipWithNext { a, b -> assertTrue(a != b) }
+    }
+    @Test fun aPatternThatNoLongerFitsIsLeftOnTheNextBeat() {
+        val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue) }
+        var t = 0L
+        while (PRESETS.any { it.name == dj.style } && t < 300_000) { play(dj, t, 500) { 0.3f }; t += 500 }
+        assertTrue(PRESETS.none { it.name == dj.style })
+        dj.patterns = emptyMap()
+        play(dj, t, 550) { 0.3f }
+        assertTrue(PRESETS.any { it.name == dj.style })
     }
 
     @Test fun hsvRoundTrip() {

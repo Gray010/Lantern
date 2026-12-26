@@ -45,6 +45,10 @@ private val WHITE = floatArrayOf(255f, 255f, 255f)
 @SuppressLint("MissingPermission") // callers check RECORD_AUDIO first
 class Runner(private val app: Application, private val ble: Ble, private val store: Store) {
     var running by mutableStateOf<String?>(null); private set // a mode name, MIC, or null
+    // The exact pattern number playing on the controller. Not part of [running]: the phone does no work for it.
+    var pattern by mutableStateOf<Int?>(store.pattern.takeIf { findPattern(it) != null }); private set
+    // The Patterns style's locked pattern; null = Lantern picks.
+    var lock by mutableStateOf(store.syncPattern.takeIf { findPattern(it) != null }); private set
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
@@ -53,7 +57,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     var palette by mutableStateOf(store.syncPal); private set
     var art by mutableStateOf<List<String>?>(null); private set // palette from the current track's cover, overrides [palette]
     private var palRgb = palette.map(::rgbOf)
-    var autoName by mutableStateOf(""); private set // preset Auto is using right now
+    var autoPatterns by mutableStateOf(store.autoPatterns); private set
+    @Volatile private var autoPats: Map<Section, List<String>> = emptyMap() // read by the sync loop
+    var autoName by mutableStateOf(""); private set // preset Auto is using, or pattern Patterns is playing
     var autoSection by mutableStateOf(Section.GROOVE); private set
     var light by mutableIntStateOf(packRgb(rgbOf(store.color))); private set // colour last sent, for the on-screen glow
     var autoStarted = false // sync was started by AutoSync (it may also stop it)
@@ -68,12 +74,15 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     var projReq: Pair<Int, Intent>? = null // projection result handed to the service
     private var proj = CompletableDeferred<MediaProjection?>()
     private var last = -1 // last colour sent, packed RGB; only send on change
+    @Volatile private var reconnected = false // the sync loop must send its pattern again
+    private var patterned = false // a sync pattern is on the strip; main thread only
 
     init {
+        refreshPal() // fills autoPats
         // runs for the activity and the tile alike; after a reconnect the strip may have lost colour and brightness
         ble.onConnected = {
             if (running == null) { if (store.onConnect != "none") sendSaved(); if (store.onConnect == "on" && pendingPower == null) setPower(true) }
-            else { last = -1; ble.send("b", Cmd.bright(store.bright)) }
+            else { last = -1; reconnected = true; ble.send("b", Cmd.bright(store.bright)) }
             pendingPower?.let { pendingPower = null; setPower(it) }
             pendingMode?.let { pendingMode = null; runCatching { startMode(it) } }
             (app as LanternApp).checkIdle() // a tile tap connects from the background
@@ -93,6 +102,26 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         ble.send("c", Cmd.color(r, g, b))
     }
 
+    // Order matters: brightness goes ahead of the pattern, and PatternSync holds everything else back after it.
+    private fun sendStep(s: Step, rgb: Int) {
+        light = rgb
+        s.bright?.let { ble.send("b", Cmd.bright(it)) }
+        s.pattern?.let { ble.send("c", Cmd.effect(it)); last = -1; patterned = true }
+        s.speed?.let { ble.send("sp", Cmd.speed(it)) }
+    }
+
+    // Put the pattern speed and brightness back to the user's settings.
+    private fun leavePatterns() {
+        last = -1; patterned = false
+        ble.send("sp", Cmd.speed(store.fspeed))
+        ble.send("b", Cmd.bright(store.bright))
+    }
+
+    fun lockPattern(id: Int?) {
+        if (id != null && findPattern(id) == null) return
+        lock = id; store.syncPattern = id ?: -1
+    }
+
     fun setPower(on: Boolean) {
         powered = on; ble.send("p", if (on) Cmd.on() else Cmd.off())
         LanternTile.update(app as LanternApp)
@@ -102,20 +131,50 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     fun connectAndStartMode(name: String) { pendingMode = name; ble.connect() }
 
+    private fun keep(id: Int?) { pattern = id; store.pattern = id ?: -1 }
+
+    private fun sendPattern(id: Int, p: Pattern) {
+        light = packRgb(patternStripes(p)[0])
+        // "c" on purpose: colour and pattern replace each other in the queue, so the last tap wins
+        ble.send("c", Cmd.effect(id))
+    }
+
+    // No brightness or speed after it: patterns did not play when speed followed straight on.
+    fun playPattern(id: Int) {
+        val p = findPattern(id) ?: return
+        if (running != null) stop() // not for another pattern: stop() would flash the saved colour
+        keep(id)
+        if (!powered) setPower(true)
+        sendPattern(id, p)
+    }
+
     // After a restore: re-read everything cached from the store and put the saved colour back.
     fun reload() {
+        val saved = store.pattern // read first: stop() clears it
         stop(); pendingPower = null; pendingMode = null
+        keep(saved.takeIf { findPattern(it) != null })
         bright = store.bright; palette = store.syncPal
+        lock = store.syncPattern.takeIf { findPattern(it) != null }
         syncMode = pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0]
+        autoPatterns = store.autoPatterns
         useArt(store.artPal); refreshPal()
         if (ble.connected) sendSaved()
     }
 
-    fun changeBright(v: Int) { bright = v; store.bright = v; ble.send("b", Cmd.bright(v)) }
+    fun changeBright(v: Int) {
+        bright = v; store.bright = v
+        // while a pattern plays the sync loop sends it, so nothing lands right after a pattern command
+        if (!patterned) ble.send("b", Cmd.bright(v))
+    }
 
     fun changePalette(l: List<String>) { store.syncPal = l; palette = l; refreshPal() }
 
-    private fun refreshPal() { palRgb = (art ?: palette).map(::rgbOf) }
+    private fun refreshPal() {
+        palRgb = (art ?: palette).map(::rgbOf)
+        autoPats = if (autoPatterns) patternsFor(palRgb) else emptyMap()
+    }
+
+    fun useAutoPatterns(on: Boolean) { store.autoPatterns = on; autoPatterns = on; refreshPal() }
 
     fun applyArt(l: List<String>) { if (store.artPal) { art = l; refreshPal() } }
 
@@ -124,8 +183,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         if (on) (app as LanternApp).art.start() else { (app as LanternApp).art.stop(); art = null; refreshPal() }
     }
 
-    // What a scene should remember: "" (static colour), "evening:Candle" or "sync:Pulse".
-    fun modeId() = when (val r = running) { null, SCREEN -> ""; MIC -> "sync:${syncMode.name}"; else -> "evening:$r" }
+    // What a scene should remember: "" (static colour), "evening:Candle", "sync:Pulse" or "pattern:39".
+    fun modeId() = when (val r = running) { null -> pattern?.let { "pattern:$it" } ?: ""; SCREEN -> ""; MIC -> "sync:${syncMode.name}"; else -> "evening:$r" }
 
     // Previous/next mode from the notification: sync modes switch live, evening modes restart.
     fun cycle(d: Int) {
@@ -137,13 +196,20 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         } else if (r != null && r != SCREEN) startMode(MODES[Math.floorMod(MODES.indexOf(r) + d, MODES.size)])
     }
 
-    // Put the strip back to the user's saved static colour and brightness.
+    // Put the strip back to the user's pattern or saved static colour, and brightness.
     fun sendSaved() {
         last = -1
+        val id = pattern
+        val p = id?.let(::findPattern)
+        if (id != null && p != null) {
+            ble.send("b", Cmd.bright(store.bright))
+            sendPattern(id, p)
+            return
+        }
         val c = rgbOf(store.color)
         light = packRgb(c)
+        ble.send("b", Cmd.bright(store.bright)) // first: whatever replaces the colour under "c" must be last, or a pattern may not start
         ble.send("c", Cmd.color(c[0].toInt(), c[1].toInt(), c[2].toInt()))
-        ble.send("b", Cmd.bright(store.bright))
     }
 
     // A static colour picked by the user: ends whatever is running.
@@ -159,6 +225,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     private fun begin(name: String, body: suspend CoroutineScope.() -> Unit, io: Boolean = false) {
         job?.cancel()
+        if (patterned) ble.send("sp", Cmd.speed(store.fspeed)) // e.g. an evening scene started over a sync pattern
+        patterned = false
+        keep(null)
         running = name; last = -1
         if (!powered) setPower(true)
         ble.send("b", Cmd.bright(store.bright))
@@ -171,7 +240,10 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     fun stop() {
         job?.cancel(); job = null
         wake.release(); ble.fast(false)
-        if (running != null) {
+        if (running != null || pattern != null) {
+            if (patterned) ble.send("sp", Cmd.speed(store.fspeed)) // before sendSaved(), which ends the pattern
+            patterned = false
+            keep(null) // before sendSaved(), so it sends the colour
             running = null; live = LiveState(); autoName = ""; autoStarted = false; phoneSource = false
             app.stopService(Intent(app, LanternService::class.java))
             sendSaved()
@@ -232,10 +304,19 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             val buf = ShortArray(1024) // samples are analysed and dropped, never stored
             val tempo = AubioTempo.create(rate) // null if the native library is missing
             val an = Analyzer(rate, tempo); val lt = LiveTracker("${if (phone) "Phone" else "Mic"} ${rate / 1000.0} kHz")
-            val gap = 1000L / store.syncRate // read once per start
+            val pacer = Pacer(1000L / store.syncRate) // read once per start
+            var due = 0L // when the last post goes out; never moves back, so posts cannot overtake each other
+            // The checks drop a post that lands after stop() or a restarted sync. Phone audio is captured before a Bluetooth speaker plays it, so posts wait.
+            fun post(body: () -> Unit) {
+                due = maxOf(due, SystemClock.uptimeMillis() + if (phone) store.lightDelay else 0)
+                main.postAtTime({ if (isActive && running == MIC) body() }, due)
+            }
             var beat = false; var kick = false; var snare = false; var hat = false; var lastSend = 0L
             val dd = DropDetector(); var burstUntil = 0L
             val dj = AutoDj(); val engine = SyncEngine()
+            val pdj = AutoDj(suited = PATTERN_SUITED); val ps = PatternSync()
+            var style = syncMode.name
+            var wasPat = false
             var posted = -1
             rec.startRecording()
             try {
@@ -249,23 +330,52 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     if (a.beat) lt.beat(now)
                     kick = kick || a.kick; snare = snare || a.snare; hat = hat || a.hat
                     val drop = dd.feed(now, a.level, a.bass)
-                    if (drop && store.drops) burstUntil = now + 600 // white burst on the drop
-                    val auto = syncMode.name == AUTO.name
-                    if (auto) dj.feed(now, a.rms, a.beat, drop)
-                    if (now - lastSend < gap) continue
+                    val sm = syncMode
+                    val auto = sm.name == AUTO.name
+                    val pat = sm.name == PATTERN_STYLE.name
+                    val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
+                    if (auto) { dj.patterns = autoPats; dj.feed(now, a.rms, a.beat, drop, bpm, a.kick) }
+                    if (pat) pdj.feed(now, a.rms, a.beat, drop, bpm, a.kick)
+                    val djPat = if (auto) PATTERNS.firstOrNull { it.name == dj.style } else null // Auto picked a pattern
+                    val onPat = pat || djPat != null
+                    if (drop && onPat) beat = true // a drop is a full-brightness hit
+                    if (drop && store.drops && !onPat) burstUntil = now + 600 // white burst on the drop; a colour would end a pattern
+                    if (!pacer.ready(now)) continue
                     val dt = (now - lastSend).coerceAtMost(100); lastSend = now
                     val trim = trimOf(store.psens)
-                    val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
                     var input = a.copy(beat = beat, kick = kick, snare = snare, hat = hat, bpm = bpm)
-                    if (auto) dj.climb(now)?.let { input = input.copy(level = 0.8f * it + 0.2f * a.level) }
-                    val mode = if (auto) PRESETS.first { it.name == dj.style } else syncMode
-                    val frame = engine.frame(mode, input, palRgb, if (auto) dj.changes else 0, dt, trim, cut = !auto || dj.cut)
-                    val c = if (now < burstUntil) WHITE else frame
+                    if (auto) dj.climb(now)?.let { input = input.copy(swing = 0.8f * it + 0.2f * a.swing) }
+                    if (sm.name != style) { style = sm.name; posted = -1 }
+                    val left = wasPat && !onPat
+                    if (left) post { leavePatterns() }
+                    if (onPat != wasPat) { ps.reset(); posted = -1 }
+                    wasPat = onPat
+                    if (reconnected) { reconnected = false; ps.reset() }
+                    val act = if (pat) pdj else dj
+                    val sec = act.section
+                    val want = if (!pat) djPat?.id else lock ?: if (pdj.changes == 0) null else PATTERNS.first { it.name == pdj.style }.id
+                    // both engines run every frame, so silence and fades carry over between styles and patterns
+                    val played = ps.frame(now, want, input, sec, act.climb(now), bright, dt, trim)
+                    val step = if (onPat) played else null
+                    val pt = want?.let(::findPattern)
+                    val mode = if (onPat) PRESETS[0] else if (auto) PRESETS.first { it.name == dj.style } else sm
+                    // nothing visible to crossfade from after a pattern, so cut
+                    val col = engine.frame(mode, input, palRgb, if (auto) dj.changes else 0, dt, trim, cut = !auto || dj.cut || left)
+                    // on a pattern the colour only drives the on-screen lamp and the live stats; null until a pattern is chosen
+                    val c = if (step == null) (if (now < burstUntil) WHITE else col) else pt?.let { scale(patternStripes(it)[0], step.env) }
                     beat = false; kick = false; snare = false; hat = false
-                    val k = packRgb(c); val nm = if (auto) dj.style else ""; val sec = dj.section
-                    val ls = lt.frame(now, a, k, (a.level * trim).coerceIn(0f, 1f), engine.quiet, an.gain.peak)
-                    // hop to main only on change; the running check drops a post that lands after stop() restored the saved colour
-                    if (k != posted || ls != null || nm != autoName || sec != autoSection) { posted = k; main.post { if (running == MIC) { push(c); autoName = nm; autoSection = sec; if (ls != null) live = ls } } }
+                    val k = if (c != null) packRgb(c) else light
+                    val nm = if (onPat) pt?.name ?: "" else if (auto) dj.style else ""
+                    val ls = lt.frame(now, a, k, (a.level * trim).coerceIn(0f, 1f), if (onPat) ps.quiet else engine.quiet, an.gain.peak)
+                    val cmds = step != null && (step.pattern != null || step.bright != null || step.speed != null) // never dropped
+                    // hop to main only on change
+                    if (cmds || k != posted || ls != null || nm != autoName || sec != autoSection) {
+                        posted = k
+                        post {
+                            if (step != null) sendStep(step, k) else if (c != null) push(c)
+                            autoName = nm; autoSection = sec; if (ls != null) live = ls
+                        }
+                    }
                 }
             } finally {
                 rec.stop(); rec.release(); tempo?.close()
