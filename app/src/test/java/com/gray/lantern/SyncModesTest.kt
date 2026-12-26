@@ -198,6 +198,11 @@ class SyncModesTest {
         assertTrue("$beats", beats.none { it.second })
     }
 
+    @Test fun aSnareJustBeforeAKickIsTheSameBeat() {
+        val beats = played(150f, 8000, { it % 400 == 0L }, { it % 800 == 360L })
+        assertTrue("$beats", beats.size in 19..21) // one per kick, no double step
+    }
+
     @Test fun aSnareOffTheGridIsNoBeat() {
         val beats = played(150f, 8000, { it % 800 == 0L }, { it % 1600 == 600L })
         assertTrue("$beats", beats.none { it.first % 800 in 560L..700L })

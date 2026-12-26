@@ -187,6 +187,7 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
     private var lastBeat = 0L // or where a filled-in beat was expected
     private val heard = ArrayDeque<Long>() // times of the last 12 beats that were heard
     private var guesses = 0 // filled-in beats in a row
+    private var soft = false // the last beat was not a kick
     private var lastTracked = -10_000L
     private var seen = 0L
     private var onset = false
@@ -238,18 +239,19 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
         val bpm = bpm().takeIf { it > 0f } ?: bpmOf(heard.toList()).toFloat()
         val p = if (bpm > 0f) (60_000f / bpm).toLong() else 0L // beat period, 0 = unknown
         val since = now - lastBeat
-        // after a filled-in beat, a late kick is that beat: it only corrects the timing
-        val late = kick && guesses > 0 && since < p / 4
+        // a kick just after a filled-in beat or a snare is that same beat: it only corrects the timing
+        val late = kick && soft && since < p / 4
         // While kicks are present they own the flag, so a hat just before one cannot hide it; a snare on the grid counts too.
         var beat = !late && r > 0.01f &&
             if (now - lastKick < 2000) kick || (body && since > 250 && onGrid(since, p)) else hit && since > 250
         var guess = false
         if (beat || late) {
-            lastBeat = now; guesses = 0
+            if (late && guesses == 0) heard.removeLast() // the snare and this kick are one beat
+            lastBeat = now; guesses = 0; soft = !kick
             heard.addLast(now); if (heard.size > 12) heard.removeFirst()
         } else if (r > 0.01f && guesses < 4 && p in 300L..1000L && since >= p + p / 10 && since < 2 * p && regular(p)) {
             // a beat buried in the mix: fill it in. Past 2 periods the grid is lost (e.g. after a pause).
-            beat = true; guess = true; guesses++; lastBeat += p
+            beat = true; guess = true; guesses++; soft = true; lastBeat += p
         }
         return Audio(r, bass, mid, treble, beat, level, kick, body, hat, swing = swing.norm(r, now), chroma = if (beat) chroma() else null, guess = guess)
     }

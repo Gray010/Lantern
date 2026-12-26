@@ -211,7 +211,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
         if (now < steadyUntil) steadyAt = now
         if (drop) {
             section = Section.PEAK; candidate = Section.PEAK; candidateAt = now; peakAt = now; noPeakUntil = 0; dropAt = now
-            if (lock == null && !hold) change(now, true)
+            if (lock == null && (!hold || changes == 0)) change(now, true)
             return
         }
         if (binDone) {
@@ -235,7 +235,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
             now - (if (lastBeat < 0) start else lastBeat) >= 1000 && // no beat to wait for
                 (changes == 0 || gone || (moved && now - since >= 2_000))
         }
-        if (go && lock == null && !hold) change(now, false) else if (a.beat) recolour(now, period)
+        if (go && lock == null && (!hold || changes == 0)) change(now, false) else if (a.beat) recolour(now, period)
     }
 
     // The same movement in its next allowed colour, every few beats, and now and then the other way. Not a style change.
