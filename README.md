@@ -57,7 +57,7 @@ Auto also mixes in the controller's moving patterns, about half the time, choosi
 
 With phone audio, the Light delay slider holds the lights back to match a Bluetooth speaker.
 
-Patterns picks a pattern for each part of the song, or you can lock one: it keeps the movement and changes colour on the beat. You can set how often colours change, and turn off flashing patterns at peaks.
+Patterns picks a pattern for each part of the song, or you can lock one: it keeps the movement and changes colour on the beat. "Pattern colour changes" sets how often: every 4 beats (Slower), 2 (Normal) or 1 (Faster; 2 on fast songs or before the tempo is known). Patterns stay at your brightness. You can also turn off flashing patterns at peaks.
 
 You can also build your own styles, choose the sync colours, or take them from a photo or the current album cover.
 

@@ -1,8 +1,6 @@
-Lantern 4.5.1
+Lantern 4.5.2
 
-- Auto no longer changes on a timer: it changes on a drop, a new part of the song or a new sound, on beat 1 when Lantern can find it.
-- Fast songs: snares count as beats, buried beats are filled in, and uneven drums can reach peak.
-- Moving patterns turn round on the beat in grooves and peaks.
-- "Keep this" on the Music screen holds the style you like.
-- Beat styles step through your colours in an order where every change shows.
-- Tune any built-in style (Styles > Tune): where Auto uses it, how often the colour changes, brightness dip and fade speed. Your own styles can join Auto too.
+- Moving patterns change colour on a steady count: every 4 beats (Slower), 2 (Normal) or 1 (Faster; 2 on fast songs), lined up with beat 1 of the bar when Lantern can find it.
+- The count no longer jumps when the part of the song changes.
+- Patterns turn round only together with a colour change.
+- Patterns stay at your brightness instead of flashing on the beat. They still fade out in silence.
