@@ -347,6 +347,14 @@ class SmartTest {
         }
     }
 
+    @Test fun aDropDoesNotSwallowADueColour() {
+        val dj = locked(0x19)
+        colours(dj, 0, 5500, bpm = 120f)
+        val was = dj.style
+        dj.feed(5500, au(0.3f, true).copy(bpm = 120f), true) // changes fall on 500, 1500, ... 5500
+        assertTrue(dj.style != was)
+    }
+
     @Test fun aMissedBeatDoesNotShiftTheGrid() {
         val dj = locked(0x19)
         val out = ArrayList<Long>()

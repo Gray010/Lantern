@@ -223,7 +223,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
         if (now < steadyUntil) steadyAt = now
         if (drop) {
             section = Section.PEAK; candidate = Section.PEAK; candidateAt = now; peakAt = now; noPeakUntil = 0; dropAt = now
-            if (lock == null && (!hold || changes == 0)) change(now, true)
+            if (lock == null && (!hold || changes == 0)) change(now, true) else if (counted) recolour(now, period, step)
             return
         }
         if (binDone) {
