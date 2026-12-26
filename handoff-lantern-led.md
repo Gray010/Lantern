@@ -1,6 +1,6 @@
 # active-memory handoff: Lantern LED controller
 
-**Handoff #4** · 2026-12-23 · Lineage: #1 (2026-12-12): protocol reverse-engineered via nRF Connect + btsnoop capture, Lantern web page built; hosting undecided; #2 (2026-12-12): switched to native Android app (Kotlin + Compose, built by GitHub Actions); pin order found rotated and fixed; v1 + v2 (evening modes, phone mic sync, screen-off service) merged to main; #3 (2026-12-20): v3–v3.2 shipped (phone audio, sync builder, glass UI, scenes, QS tile, screen colour, album art); optimisation pass (battery/reliability, release build, companion pairing + saved strip, Compose bump), Sunset removed; merged to main; #4 (2026-12-23): per-LED control ruled out; 4.1 pattern library and 4.2 Patterns music style built and checked on the strip; beat and section detection found wrong, 4.3 plan written, not built (v4.0 redesign merged 2026-12-22 in between)
+**Handoff #5** · 2026-12-26 · Lineage: #1 (2026-12-12): protocol reverse-engineered via nRF Connect + btsnoop capture, Lantern web page built; hosting undecided; #2 (2026-12-12): switched to native Android app (Kotlin + Compose, built by GitHub Actions); pin order found rotated and fixed; v1 + v2 (evening modes, phone mic sync, screen-off service) merged to main; #3 (2026-12-20): v3–v3.2 shipped (phone audio, sync builder, glass UI, scenes, QS tile, screen colour, album art); optimisation pass (battery/reliability, release build, companion pairing + saved strip, Compose bump), Sunset removed; merged to main; #4 (2026-12-23): per-LED control ruled out; 4.1 pattern library and 4.2 Patterns music style built and checked on the strip; beat and section detection found wrong, 4.3 plan written, not built (v4.0 redesign merged 2026-12-22 in between); #5 (2026-12-26): 4.3 built with build 57 merged in (`build-60`), 4.4 patterns in Auto built (`build-61`), both untested on the strip; 4.5 (patterns change colour on the beat) designed, waits for Gray's go
 
 ## 0. Instructions for Claude (read first)
 
@@ -21,7 +21,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 ## 2. About the user (as relevant to this work)
 - Call him **Gray**. Doctor (ultrasonologist); hobbyist builder of apps/tools; intermediate tech level.
 - Phone: **Samsung**, Android 14 or newer. Has nRF Connect, can do Bluetooth HCI (btsnoop) captures.
-- Has GitHub: repo `gray010/lantern` (**public** when checked 2026-12-23, see section 12). Also a Windows laptop (not used for building).
+- Has GitHub: repo `gray010/lantern` (**public** when checked 2026-12-26, see section 12). Also a Windows laptop (not used for building).
 
 ## 3. Style & communication
 - **Language:** English (reply in whatever language he writes in).
@@ -59,6 +59,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | 11 | Session 2026-12-20: did not read this handoff; ran Gradle builds/tests in the container, built on Opus not a Sonnet subagent, installed the Android SDK there and saved it as the "lantern" environment setup script | Rules 9 and 10: read the handoff first; CI builds; Sonnet subagent builds |
 | 12 | Asked for a second test of whether the controller saves brightness | "bruh move on": skip it, build, and don't ask again |
 | 13 | Said Auto leaves patterns out "by design" because their colours are fixed | "shouldnt auto also pick pick patterns with similar colors?" Yes: patterns that match the sync colours belong in Auto |
+| 14 | Left patterns out of Auto in 4.3 and said so only in one "Skipped" line | "wait auto still doont use patterns" → patterns in Auto (4.4). Say plainly, before the build, what it will not include |
 
 ## 6. Decisions
 | Decision | Why |
@@ -98,8 +99,8 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Redesign: true black, lamp header + full-screen glow, pale pill buttons, striped previews, Styles gallery and editor pages, Settings sub-pages, music stats in Lab; margin 20 dp, spacing 4/8/12/16/24; his values: 24 drawn LEDs, title 47 sp, tile corners 20 dp, preview 25 dp / 11 dp, tile padding 4 dp, Music hero 320 dp | approved mock + his tweaks |
 | Patterns: `Runner.pattern` is kept beside `running` (which stays null); colour and pattern share queue key `"c"`; speed is sent only by its slider | survives reconnect and restart; idle disconnect still applies; last tap wins |
 | Patterns with music (4.2): its own Music style, not part of Auto; Lantern picks by section or Gray locks one (`lock` kept in prefs `syncPattern`); brightness is a share of his setting; 400 ms with nothing sent after a pattern; no white drop burst | approved by Gray 2026-12-23; design in `docs/superpowers/specs/2026-12-23-music-patterns-design.md` |
-| Fix beats and sections (4.3) before adding patterns to Auto | Auto would inherit both faults; Gray asked for the 4.3 plan 2026-12-23. The 4.3 plan replaces the Beat flag and Auto rows above once built |
-| Patterns in Auto (4.4): about half of Auto's changes take a pattern, if one fits, never the same twice running; every colour within 35 degrees of hue of a sync or album-art colour, white beside another colour, all-white only with a pale colour, 7-colour only with all six hues; `PATTERN_SUITED` only, no fitting peak pattern means a running one, nothing fitting means a normal style; "Include patterns" button on the Music screen (Auto only, on by default, prefs `autoPatterns`); hard cut in and out on a beat | approved by Gray 2026-12-24, he added the button; design in `docs/superpowers/plans/2026-12-24-patterns-in-auto.md` |
+| Fix beats and sections (4.3) before adding patterns to Auto | Auto would inherit both faults; done in that order (4.3, then 4.4) |
+| Patterns in Auto (4.4): about half of Auto's changes take a pattern, if one fits, never the same twice running; every colour within 35 degrees of hue of a sync or album-art colour, white beside another colour, all-white only with a pale colour, 7-colour only with all six hues; `PATTERN_SUITED` only, no fitting peak pattern means a running one, nothing fitting means a normal style; "Include patterns" button on the Music screen (Auto only, on by default, prefs `autoPatterns`); hard cut in and out on a beat | approved by Gray 2026-12-24, he added the button ("give a button for including patterns"); design in `docs/superpowers/plans/2026-12-24-patterns-in-auto.md` |
 | Per-LED control: not on this controller. Build a **pattern library** instead (Patterns page in Effects, 213 numbers on 117 tiles) | no per-LED screen in Magic Lantern; lotus-lamp-rs found the DIY commands dead on a MELK-OA10. Gray chose patterns over an ESP32 swap (2026-12-23) |
 
 ## 7. Changed / rejected
@@ -123,6 +124,9 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - ❌ Using the existing `Audio.kick` flag for beats (it hardly fires under a sustained bass)
 - ❌ Asking again for the brightness memory test
 - Saving slider values only on drag end ❌ (SharedPreferences already coalesces apply())
+
+- Restarting a pattern on the kick by sending it again → colour change on the beat (a resend has no effect on the strip; the colour change is Gray's idea)
+- Timing laps to match a pattern's speed to the BPM → not needed for the colour-change design
 
 ## 8. Data & facts (exact)
 - Device: **MELK-OA10**, MAC `BE:69:D7:21:C3:03`, service **0xFFF0**, write characteristic **0xFFF3** (ATT handle 0x0018); official app uses Write Command (no response).
@@ -151,6 +155,10 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Build stack: AGP 8.13.2, Kotlin 2.1.0, Gradle 8.14.3 (CI setup-gradle, no wrapper), Compose BOM 2026.06.01, activity-compose 1.13.1, compileSdk 36, targetSdk 35, minSdk 33. NDK + CMake 3.22.1 (AGP default NDK, installed by CI) for `liblantern_aubio` (`lantern_aubio`, abiFilters arm64-v8a/armeabi-v7a, 16 KB page aligned). CI: `testDebugUnitTest assembleRelease`, release minified + shrunk.
 - Manifest permissions: BLUETOOTH_CONNECT, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS, RECORD_AUDIO, WAKE_LOCK; feature `companion_device_setup` (not required). Service `.LanternService` type `connectedDevice|microphone|mediaProjection`; also `.LanternTile` (QS tile) and `.ArtListener` (notification listener, album art).
 - Sending the pattern that is already playing: "Carries on, almost like no affect on tapping" (Gray, strip, 2026-12-26), so a resend cannot restart a pattern on the beat.
+- Red running, then Blue running halfway: "Movement carries on" (Gray, strip, 2026-12-26). Only seen on Running; other movements, and any blink at the change, are not reported.
+- After a pattern command `PatternSync` sends nothing for 400 ms (`HOLD_MS`), not even another pattern. A pattern did not play when speed followed straight on (likely cause, ~60%). One beat at 128 BPM is 469 ms. Whether a colour change needs the same hold is untested.
+- Colour versions per movement (`Patterns.kt`): Running, Tails and Open & close have 7 single colours each (R G B Y C P W), plus 7-colour (and RGB, YCP for Running and Open & close); Flow has 6 on white and 6 with white moving; Running dots 22; race, wave and flush only 7-colour, RGB, YCP; Water 9 (7-colour, RGB, YCP, 5 pairs, white); Fades 16.
+- Patterns fitting a palette by the 4.4 rule, calm/groove/build-up/peak before the peak fallback, counted in Python: red+blue 0/6/5/0; red only 0/3/3/0.
 - Gray's 4.2 strip checks (`build-59`, 2026-12-23): "patterns do move"; "bright enough, but not synced to beat at all"; "unsynced" (speed); drop hit, lock, style switching, Stop, Bluetooth and pause all "yes"; Auto and Pulse "didn't work well before anyway, it is saying groove when its a beat heavy edm".
 - Beat measurements (synthetic songs in Python, not real music): today 0-55% of beats land on the kick, the planned detector 92-100%. Table and all values: the 4.3 plan. (An earlier 10-20% figure came from one 60 s test signal.)
 - Patterns per palette, from `Patterns.kt`: a one- or two-colour palette has no race, flush or wave pattern and only 1-3 calm ones; pattern colours are only red, yellow, green, cyan, blue, purple and white.
@@ -159,7 +167,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 ## 9. People, terms & names
 - **People:** Gray (user).
 - **Terms & nicknames:** Magic Lantern = official app; "dingo" = Gray's jab when Claude errs; RGBIC = multi-colour addressable strip; "ML format" = 07/10.
-- **Names in use:** repo `gray010/lantern`, current branch `claude/hopeful-rubin-6pn1sg` (4.1 to 4.3 and build 57, not merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com for version checks; no setup script, builds stay in CI); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `Patterns.kt`, `PatternsPage.kt`, `PatternSync.kt`, `SyncModes.kt`, `Smart.kt`, `Parts.kt` (shared UI), `GlowScreen.kt`, `Live.kt`, `AubioTempo.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`, `PatternsTest.kt`, `PatternSyncTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
+- **Names in use:** repo `gray010/lantern`, current branch `claude/hopeful-rubin-6pn1sg` (4.1 to 4.4 and build 57, not merged), package `com.gray.lantern`, prefs `lantern.v1`; cloud environment "lantern" (allows dl.google.com for version checks; no setup script, builds stay in CI); files `Cmd.kt`, `Ble.kt` (+ `WriteQueue`), `MainActivity.kt`, `LanternApp.kt`, `Runner.kt`, `LanternService.kt`, `LanternTile.kt`, `AutoSync.kt`, `Art.kt`, `Modes.kt`, `Patterns.kt`, `PatternsPage.kt`, `PatternSync.kt`, `SyncModes.kt`, `Smart.kt`, `Parts.kt` (shared UI), `GlowScreen.kt`, `Live.kt`, `AubioTempo.kt`, `Store.kt`, screens `HomeScreen.kt`/`EffectsScreen.kt`/`MusicScreen.kt`/`LabScreen.kt`, `Theme.kt`; tests `CmdTest.kt`, `ModesTest.kt`, `SyncModesTest.kt`, `SmartTest.kt`, `LiveTest.kt`, `QueueTest.kt`, `PatternsTest.kt`, `PatternSyncTest.kt`; `.github/workflows/build.yml`, `docs/protocol.md`; APK `lantern.apk` at github.com/Gray010/Lantern/releases/latest.
 
 ## 10. Work state
 | Item | Status | Version / location | Notes |
@@ -178,21 +186,47 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 | Patterns with music (v4.2) | **built; CI passed (release `build-59`, 2026-12-23); Gray's strip checks 2026-12-23: 1 and 4-9 pass; 2 (beat pulse), 3 (speed follows the song) and 10 (Auto says groove on beat-heavy EDM) fail; not merged to main** | branch `claude/gifted-knuth-9z2syv`; `PatternSync.kt` | the 400 ms hold works; 2, 3 and 10 are fixed by 4.3 |
 | Beat sync (v4.3), with build 57 merged in | **built; CI passed (release `build-60`, 2026-12-23); untested on the strip; not merged to main** | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-23-beat-sync.md` | kick detector, steady kicks are a peak, deeper pattern pulse, Light delay; the light-delay speed bug is fixed in 4.4 |
 | Patterns in Auto (v4.4) | **built; CI passed (release `build-61`, 2026-12-24); untested on the strip**; not merged to main | branch `claude/hopeful-rubin-6pn1sg`; `docs/superpowers/plans/2026-12-24-patterns-in-auto.md` | includes the Include patterns button |
+| Colour on the beat (v4.5) | **designed in chat, not approved, no plan file, no code** | design in section 11 | — |
 | Screen colour matching | built in v3.2 | `c886aa8` | DRM apps capture black |
 
 ## 11. Next steps
-1. **Next action:** Gray installs `build-61` and runs 4.3's strip checks 0-7 from `docs/superpowers/plans/2026-12-23-beat-sync.md` (0 = set Light delay on the Bluetooth speaker, first), then 4.4's checks in `docs/superpowers/plans/2026-12-24-patterns-in-auto.md`.
-2. If the strip disagrees, tune the values the plans name; real songs and the phone-to-strip delay are untested.
-3. Pattern to beat (in design, nothing approved to build): Gray's idea 2026-12-26: keep the movement and change its colour on the beat, e.g. Red running to Blue running. "Movement carries on" when Red running becomes Blue running halfway (Gray, strip, 2026-12-26), so the colour can change in place. Design proposed as 4.5, waits for Gray's go.
+1. **Next action:** ask Gray for a yes or no on building 4.5 as designed below. He was asked and replied "Write handoff", which is not a yes.
+2. A new session may start on a branch made from main, which is still at 4.0: merge `claude/hopeful-rubin-6pn1sg` into it before any work (this happened on 2026-12-23). On a yes: write a short plan in `docs/superpowers/plans/`, then a Sonnet subagent builds it in the background, the main session reviews the diff and pushes once, CI builds the release.
+3. Gray's strip checks are still open for 4.3 and 4.4 (one install covers both: `build-61`, https://github.com/Gray010/Lantern/releases/tag/build-61). Light delay matters most: colour changes will show bad timing more than brightness dips do.
+   - **0, first:** phone audio on the Bluetooth speaker, style Pulse: set Light delay until flashes meet the kick.
+   - **4.3** (steady EDM, a song with a breakdown, an acoustic song): (1) Patterns: do flashes land on the kick? (2) Is the dip clear without feeling too dim? (3) Does a beat-heavy part say peak and move faster than a calm part? (4) Does it leave peak in a breakdown and come back with the beat? (5) Pulse and Beat flash on the beat too? (6) Does the strip still react to the acoustic song? (7) If flashes are steady but late, roughly how late?
+   - **4.4** (style Auto): (1) Patterns about half the time, in colours like his? (2) Do the hard cuts look fine? (3) Button off while a pattern plays: gone on the next beat, none after? (4) Music paused during a pattern: fades to dark and stays dark for 30 s? (5) Next style after a pattern at normal brightness?
+   - If the strip disagrees, tune: `0.5f` in `Kick`, 300 ms and 0.3 in `PatternSync`, 7 kicks in `AutoDj`.
 4. Merge 4.1-4.4 to main when Gray asks.
 5. Still unchecked from v4.0: the layout of every screen on the Samsung; evening modes with the screen off (no freezing), pairing dialog and saved strip, connect on open, idle disconnect and QS tile toggle, screen sync delay. Collect bugs one at a time before any fix build.
 6. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
 7. Later: AGP 9 migration for Compose 2026.08+; app-specific baseline profile (needs device/emulator); read the Pixels setting.
 
+**4.5 design as shown to Gray 2026-12-26 (the idea is his, the details are Claude's proposal).** His words: "Keep the pattern and change the color as per matching the beat", "In some cases". In Auto and in the Patterns style:
+
+| Song part | Movement | Colour changes |
+|---|---|---|
+| Calm | Water or fades | none |
+| Groove | Flow or Tails | every 4 beats |
+| Build-up | Running | every 4 beats, then every 2 near the top |
+| Peak | Running, Tails or Open & close (new here), plus races, waves, flushes | every 2 beats; races, waves and flushes every 4 (only 3 colour sets) |
+
+- Auto uses only colours that match the sync colours or album art, in order, never the same twice running; with one matching colour it stays on it. The Patterns style goes through all colours.
+- Brightness: full on every colour change, then it dips and hits the kicks in between. Speed follows the BPM as now.
+- The movement stays until the section changes, a drop, or 8 to 15 s pass.
+- A locked pattern keeps its colour. No new button ("Include patterns" already covers Auto) and no slider for how often colours change.
+- Not every beat: the 400 ms hold would leave almost no time for the dip at 128 BPM.
+- Confidence given: about 85% that it looks good; unknown is how smooth changes about once a second look.
+- Code it touches: `PATTERN_SUITED`, `patternsFor` and `AutoDj` in `Smart.kt`, the sync loop in `Runner.kt`, their tests. `PatternSync` already sends a new pattern at full brightness.
+
+Known risk: leaving a pattern for a normal style sends full brightness just before the colour, so the old pattern may blink for a few milliseconds (seen in the code, not on the strip).
+
 Known risk: after replugging, the strip came back at the 20% set earlier, so the controller seems to save brightness; whether it saves every change is unknown (steps in the music patterns design doc; don't ask for the test again).
 
 ## 12. Open questions ⚠️
-- The repo is public with the signing key `app/lantern.jks` in it. Make it private (GitHub Settings → General → Danger Zone), or also replace the key (safer, needs a reinstall)? Gray has been told twice and has not answered.
+- Build 4.5 as designed (section 11)? Yes / change the design.
+- Has Gray installed `build-61` and set Light delay? He has not said.
+- The repo is public with the signing key `app/lantern.jks` in it. Make it private (GitHub Settings → General → Danger Zone), or also replace the key (safer, needs a reinstall)? Still public on 2026-12-26. Gray has been told several times and has not answered.
 - Which flagged features (Next steps 6) to remove?
 - Did 07/10 vs 00/00 mixes look different in the Colour lab? (Gray said "Everything works"; app stays on 00/00.)
 - Pixels setting value (not yet read).
@@ -202,4 +236,4 @@ Known risk: after replugging, the strip came back at the 20% set earlier, so the
 - Code lives in the repo `gray010/lantern` (branch `claude/hopeful-rubin-6pn1sg`, ahead of main); nothing else to attach.
 
 ---
-<sub>Audit: 13/13 sections · 10 rules · 13 corrections · 39 data points · secrets removed: none found (signing passwords are deliberate; the repo is public, see section 12) · generated by active-memory</sub>
+<sub>Audit: 13/13 sections · 10 rules · 14 corrections · 44 data points · secrets removed: none found (signing passwords are deliberate; the repo is public, see section 12) · generated by active-memory</sub>
