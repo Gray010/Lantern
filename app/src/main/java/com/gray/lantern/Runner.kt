@@ -363,9 +363,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val act = if (pat) pdj else dj
                     val sec = act.section
                     val want = when {
-                        !pat -> djPat?.id
+                        !pat -> djPat?.inDirection(dj.reverse)
                         locked == null && pdj.changes == 0 -> null
-                        else -> PATTERNS.first { it.name == pdj.style }.let { if (locked == null) it.id else it.sameWay(locked) }
+                        else -> PATTERNS.first { it.name == pdj.style }.let { if (locked == null) it.inDirection(pdj.reverse) else it.sameWay(locked, pdj.reverse) }
                     }
                     // both engines run every frame, so silence and fades carry over between styles and patterns
                     val played = ps.frame(now, want, input, sec, act.climb(now), bright, dt, trim)

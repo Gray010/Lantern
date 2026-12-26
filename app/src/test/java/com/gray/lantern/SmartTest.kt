@@ -286,6 +286,41 @@ class SmartTest {
         assertTrue(gaps(colours(locked(0x19).also { it.pace = 2 }, 0, 20_000)).all { it == 1000L })
     }
 
+    // Beats every 500 ms; the times the pattern turns round.
+    private fun flips(dj: AutoDj, from: Long, ms: Long, rms: Float = 0.3f): List<Long> {
+        val out = ArrayList<Long>()
+        for (t in from until from + ms step 50) {
+            val was = dj.reverse; val style = dj.style
+            dj.feed(t, au(rms, t % 500 == 0L), false)
+            if (dj.reverse != was) { out.add(t); assertTrue("with the colour", dj.style != style || moveOf(dj.style) == "Magic") }
+        }
+        return out
+    }
+
+    @Test fun itTurnsRoundEvery16BeatsInAGrooveAnd8InAPeak() {
+        val dj = locked(0x19) // red tail
+        assertFalse(dj.reverse) // a locked pattern starts its chosen way
+        val groove = flips(dj, 0, 30_000)
+        assertTrue("$groove", groove.size >= 3 && groove.zipWithNext { a, b -> b - a }.all { it == 8000L })
+        dj.feed(30_000, au(0.3f, true), true)
+        val peak = flips(dj, 30_050, 20_000)
+        assertEquals(Section.PEAK, dj.section)
+        assertTrue("$peak", peak.size >= 4 && peak.zipWithNext { a, b -> b - a }.all { it == 4000L })
+    }
+
+    @Test fun calmNeverTurnsRound() {
+        val dj = locked(0x19)
+        flips(dj, 0, 22_000)
+        flips(dj, 22_000, 3000, 0.1f)
+        assertEquals(Section.CALM, dj.section)
+        assertTrue(flips(dj, 25_000, 6000, 0.1f).isEmpty())
+    }
+
+    @Test fun aOneWayPatternNeverTurnsAndOneColourTurnsAlone() {
+        assertTrue(flips(locked(0xD4), 0, 30_000).isEmpty())
+        assertTrue(flips(locked(0x01), 0, 30_000).size >= 3) // Magic has one colour
+    }
+
     @Test fun aMovementWithOneColourStays() = assertTrue(colours(locked(0xD4), 0, 30_000).isEmpty())
 
     @Test fun aNewColourKeepsTheMovement() {

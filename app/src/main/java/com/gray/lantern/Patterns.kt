@@ -65,8 +65,8 @@ val Pattern.move: String
     get() = MOVES.firstOrNull { name.endsWith(" $it") }
         ?: if (group == "Running") "dots" else if (name.startsWith("6-colour to ")) "fade-to" else name
 
-// This pattern, running the same way as pattern number [id] does.
-fun Pattern.sameWay(id: Int): Int = inDirection(findPattern(id)?.back == id)
+// This pattern, running the same way as pattern number [id] does, or with [flip] the other way.
+fun Pattern.sameWay(id: Int, flip: Boolean = false): Int = inDirection((findPattern(id)?.back == id) != flip)
 
 fun findPattern(id: Int): Pattern? = PATTERNS.firstOrNull { it.id == id || it.back == id }
 

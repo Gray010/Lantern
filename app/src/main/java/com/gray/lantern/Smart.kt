@@ -146,6 +146,8 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
     var section = Section.GROOVE; private set
     var changes = 0; private set
     var cut = false; private set // the last change was a drop: no crossfade
+    var reverse = false; private set // the pattern runs backwards
+    private var sinceFlip = 0 // beats since it last turned round
     private val bins = ArrayDeque<Float>() // mean rms per 250 ms, newest last, 20 s
     private var acc = 0f; private var n = 0; private var binStart = 0L
     private val beats = ArrayDeque<Long>() // last 4 s
@@ -168,7 +170,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
     private var fresh = false // the sound changed and the style has not followed yet
     var pace = 1 // pattern colour changes: 0 slower, 1 normal, 2 faster
     var lock: Pattern? = null // Patterns style: keep this movement, only the colour steps
-        set(v) { if (v != null && v !== field) style = v.name; field = v }
+        set(v) { if (v != null && v !== field) { style = v.name; reverse = false }; field = v }
     private var sinceColour = 0 // beats since the pattern or its colour changed
     private var colourAt = -1000L
     private var start = -1L
@@ -199,7 +201,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
         if (counted) {
             if (lastBeat >= 0 && period > 0f && now - lastBeat > 1.6f * period) step = ((now - lastBeat) / period).roundToInt()
             bar.skip(step - 1); bar.beat(a.bass, a.chroma)
-            sinceBeats += step; sinceColour += step; lastBeat = now
+            sinceBeats += step; sinceColour += step; sinceFlip += step; lastBeat = now
         }
         // within a beat of 8, 16, 24... beats since the last change: where songs tend to turn
         val near = sinceBeats % 8 in listOf(7, 0, 1)
@@ -237,11 +239,11 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
             now - (if (lastBeat < 0) start else lastBeat) >= 1000 && // no beat to wait for
                 (changes == 0 || gone || (moved && now - since >= 2_000))
         }
-        if (go && lock == null) change(now, false) else if (a.beat) recolour(now)
+        if (go && lock == null) change(now, false) else if (a.beat) recolour(now, period)
     }
 
-    // The same movement in its next allowed colour, every few beats. Not a style change.
-    private fun recolour(now: Long) {
+    // The same movement in its next allowed colour, every few beats, and now and then the other way. Not a style change.
+    private fun recolour(now: Long, period: Float) {
         val cur = PATTERNS.firstOrNull { it.name == style } ?: return
         var every = if (PATTERNS.count { it.move == cur.move } <= 3) 4 else when (section) {
             Section.CALM -> 8
@@ -250,12 +252,24 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
             Section.PEAK -> 2
         }
         if (pace == 0) every *= 2 else if (pace == 2) every = max(1, every / 2)
-        if (sinceColour < every || now - colourAt < 600) return
+        val step = sinceColour >= every && now - colourAt >= 600
+        // it turns round with a colour step, or in a peak on a drum fill; never when calm or building up
+        val wait = when (section) { Section.PEAK -> 8; Section.GROOVE -> 16; else -> null }
+        if (cur.back != null && wait != null && sinceFlip >= wait && (step || (section == Section.PEAK && fill(now, period)))) {
+            reverse = !reverse; sinceFlip = 0
+        }
+        if (!step) return
+        sinceColour = 0; colourAt = now
         val allowed = patterns[shown]?.takeIf { style in it } ?: suited.getValue(shown)
         val pool = PATTERNS.filter { it.move == cur.move && (lock != null || it.name in allowed) }.map { it.name } // a lock takes every colour
-        if (pool.isEmpty()) return
-        style = pool[(pool.indexOf(style) + 1) % pool.size]
-        sinceColour = 0; colourAt = now
+        if (pool.isNotEmpty()) style = pool[(pool.indexOf(style) + 1) % pool.size]
+    }
+
+    // 3 or more kicks and snares within one beat, at least twice the usual rate of the last 4 s.
+    private fun fill(now: Long, period: Float): Boolean {
+        if (period <= 0f) return false
+        val n = kicks.count { it > now - period } + snares.count { it > now - period }
+        return n >= 3 && n >= 2 * (kicks.size + snares.size) * period / 4000
     }
 
     // 0..1 through a build-up (about 8 s), null outside one.
@@ -329,7 +343,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
         // never the same style twice running; no coin without patterns, so the sequence is then unchanged
         val pool = if (pats.isNotEmpty() && rnd.nextBoolean()) pats else fresh(suited.getValue(section))
         style = pool[rnd.nextInt(pool.size)]
-        shown = section; since = now; sinceBeats = 0; waited = 0; fresh = false; sinceColour = 0; colourAt = now; changes++; cut = drop
+        shown = section; since = now; sinceBeats = 0; waited = 0; fresh = false; sinceColour = 0; reverse = false; sinceFlip = 0; colourAt = now; changes++; cut = drop
     }
 }
 

@@ -33,6 +33,7 @@ class PatternsTest {
         val green = findPattern(0x1B)!! // green tail; 0x19 / 0x1A are red tail, forward and back
         assertEquals(0x1C, green.sameWay(0x1A))
         assertEquals(0x1B, green.sameWay(0x19))
+        assertEquals(0x1B, green.sameWay(0x1A, flip = true))
     }
     @Test fun sceneText() {
         assertEquals(39, scenePattern("pattern:39"))
