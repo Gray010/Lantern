@@ -19,24 +19,23 @@ android {
     }
     externalNativeBuild { cmake { path = file("src/main/cpp/CMakeLists.txt") } }
 
-    // The release key lives in GitHub secrets (see build.yml). Without it the release APK is built unsigned.
-    val keystore = System.getenv("LANTERN_KEYSTORE")
-    if (keystore != null) signingConfigs {
+    // shortcut: key + passwords committed (private repo, personal app); move to GitHub secrets if the repo ever goes public
+    signingConfigs {
         create("lantern") {
-            storeFile = file(keystore)
-            storeType = "PKCS12"
-            storePassword = System.getenv("LANTERN_KEY_PASSWORD")
-            keyAlias = System.getenv("LANTERN_KEY_ALIAS") ?: "lantern"
-            keyPassword = System.getenv("LANTERN_KEY_PASSWORD")
+            storeFile = file("lantern.jks")
+            storePassword = "lantern"
+            keyAlias = "lantern"
+            keyPassword = "lantern"
         }
     }
     buildTypes {
-        // what CI ships: R8-shrunk, not debuggable (Compose runs much slower in debug)
+        debug { signingConfig = signingConfigs.getByName("lantern") }
+        // what CI ships: R8-shrunk, not debuggable (Compose runs much slower in debug); same key, so it installs over the debug build
         release {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.findByName("lantern")
+            signingConfig = signingConfigs.getByName("lantern")
         }
     }
 

@@ -7,8 +7,6 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
-    env:
-      HAS_KEY: ${{ secrets.LANTERN_KEY != '' && secrets.LANTERN_KEY_PASSWORD != '' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -18,30 +16,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - name: Load the signing key
-        if: env.HAS_KEY == 'true'
-        run: |
-          printf %s "$KEY" | base64 -di > "$RUNNER_TEMP/lantern.p12"
-          echo "LANTERN_KEYSTORE=$RUNNER_TEMP/lantern.p12" >> "$GITHUB_ENV"
-          # any alias works: take the first private key in the keystore
-          ALIAS=$(keytool -list -keystore "$RUNNER_TEMP/lantern.p12" -storetype PKCS12 -storepass "$LANTERN_KEY_PASSWORD" -J-Duser.language=en | awk -F, '/PrivateKeyEntry/{print $1; exit}')
-          if [ -z "$ALIAS" ]; then echo "::error::No private key found. Check that LANTERN_KEY is a base64 PKCS12 keystore and LANTERN_KEY_PASSWORD is its password."; exit 1; fi
-          echo "LANTERN_KEY_ALIAS=$ALIAS" >> "$GITHUB_ENV"
-        env:
-          KEY: ${{ secrets.LANTERN_KEY }}
-          LANTERN_KEY_PASSWORD: ${{ secrets.LANTERN_KEY_PASSWORD }}
       - run: gradle --no-daemon testDebugUnitTest assembleRelease
-        env:
-          LANTERN_KEY_PASSWORD: ${{ secrets.LANTERN_KEY_PASSWORD }}
-      - name: No signing key, so no release
-        if: env.HAS_KEY != 'true'
-        run: echo "::warning::LANTERN_KEY and LANTERN_KEY_PASSWORD are not set. Tests ran, but no APK was released."
-      - if: env.HAS_KEY == 'true'
-        run: cp app/build/outputs/apk/release/*.apk lantern.apk
-      - name: Show which key signed it
-        if: env.HAS_KEY == 'true'
-        run: $(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner verify --print-certs lantern.apk
-      - if: env.HAS_KEY == 'true'
-        run: gh release create "build-${{ github.run_number }}" lantern.apk --target "${{ github.sha }}" --title "Lantern build ${{ github.run_number }}" --notes-file RELEASE_NOTES.md ${{ github.ref == 'refs/heads/main' && '--latest' || '--prerelease' }}
+      - run: cp app/build/outputs/apk/release/*.apk lantern.apk
+      - run: gh release create "build-${{ github.run_number }}" lantern.apk --target "${{ github.sha }}" --title "Lantern build ${{ github.run_number }}" --notes-file RELEASE_NOTES.md ${{ github.ref == 'refs/heads/main' && '--latest' || '--prerelease' }}
         env:
           GH_TOKEN: ${{ github.token }}

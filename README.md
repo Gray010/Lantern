@@ -13,7 +13,7 @@ You need a phone with Android 13 or newer and Bluetooth LE.
 3. In Lantern, go to Settings > Strip and connection and pair your strip.
 4. Go to Home and tap Connect.
 
-New versions install over the old one and keep your settings. Coming from 4.4 or earlier, the signing key has changed: save a backup (Settings > Back up and restore), uninstall, install 4.5 and restore.
+New versions install over the old one and keep your settings.
 
 If red, green and blue come out wrong, open Settings > Colour order and follow the three-step check.
 
@@ -82,8 +82,6 @@ To build it yourself, use JDK 17, Gradle 8.14.3 and the Android SDK with the NDK
 ```bash
 gradle testDebugUnitTest assembleRelease
 ```
-
-This gives an unsigned APK. To sign it, set `LANTERN_KEYSTORE` to a PKCS12 keystore, `LANTERN_KEY_PASSWORD` to its password, and `LANTERN_KEY_ALIAS` to the key's name if it is not `lantern`. In a fork, add the repository secrets `LANTERN_KEY` (the keystore in base64) and `LANTERN_KEY_PASSWORD` (any key alias works); without them the workflow only builds and tests.
 
 The app is written in Kotlin with Jetpack Compose. The code is in [`app/src/main/java/com/gray/lantern`](app/src/main/java/com/gray/lantern), and the strip's commands are documented in [`docs/protocol.md`](docs/protocol.md).
 
