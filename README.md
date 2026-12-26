@@ -38,7 +38,7 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Style | What the strip does |
 |---|---|
 | Auto | Picks a style to suit the music |
-| Patterns | Plays the controller's moving patterns, changing their colour on the beat, with speed from the tempo |
+| Patterns | Plays the controller's moving patterns, changing their colour on the beat and turning them round now and then, with speed from the tempo |
 | Pulse | New colour on each beat |
 | Kick & snare | A colour for each drum, moving to a new pair every 8 kicks |
 | Sparkle | Slowly drifting colour with white glints on hi-hats |
@@ -49,7 +49,9 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Smooth flow | Drifts with the volume |
 | Slow beat | New colour every 4 beats, gently |
 
-Auto listens to the kick, the drum hits and the bass to tell a calm part from a groove, a build-up or a peak; loudness decides only when there is hardly any kick. It changes style on a beat (on beat 1 of the bar when it can tell) when the part changes, and otherwise every 16 or 32 beats. A drop changes it straight away. The Energy slider sets how easily it reaches a peak.
+Auto listens to the kick, the drum hits and the bass to tell a calm part from a groove, a build-up or a peak; loudness decides only when there is hardly any kick. It has no timer: it changes style when the part changes or the music itself does (new notes or a new balance of bass and treble), on beat 1 of the bar when it can tell. A drop changes it straight away. "Keep this" holds the current style. The Energy slider sets how easily it reaches a peak.
+
+"Tune" in the Styles gallery sets which parts of a song Auto uses a built-in style in, how often its colour changes, how far its brightness dips and how fast it fades. Your own styles have the same settings.
 
 Auto also mixes in the controller's moving patterns, about half the time, choosing only ones close to your sync colours (or the album cover's). A pattern cannot be crossfaded, so it starts and ends with a hard cut. Turn off "Include patterns" on the Music screen to leave them out.
 

@@ -1,11 +1,8 @@
-Lantern 4.5
+Lantern 4.5.1
 
-- Auto and Patterns now choose by beats and kicks, not by loudness alone.
-- Styles change on the phrase, on beat 1 when Lantern can find it.
-- Patterns change colour on the beat while the movement carries on.
-- New on the Music screen: Pattern colour changes (Slower, Normal, Faster), Energy, and Flashing patterns at peaks.
-- New style: Slow beat.
-- Brightness dips less on beat styles, so colour carries the beat.
-- No more blink when leaving a pattern.
-- Lantern can update itself: Settings > Updates.
-- Lab: pattern gap test, and speed and battery readings.
+- Auto no longer changes on a timer: it changes on a drop, a new part of the song or a new sound, on beat 1 when Lantern can find it.
+- Fast songs: snares count as beats, buried beats are filled in, and uneven drums can reach peak.
+- Moving patterns turn round on the beat in grooves and peaks.
+- "Keep this" on the Music screen holds the style you like.
+- Beat styles step through your colours in an order where every change shows.
+- Tune any built-in style (Styles > Tune): where Auto uses it, how often the colour changes, brightness dip and fade speed. Your own styles can join Auto too.
