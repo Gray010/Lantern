@@ -42,6 +42,38 @@ class DropDetector {
     private companion object { const val COOLDOWN = 15_000L }
 }
 
+// Which beat of the bar is beat 1: bass accents and chord changes usually land there.
+class BarClock {
+    private val score = FloatArray(4); private val weight = FloatArray(4) // per beat position
+    private var pos = 3 // of the latest beat
+    private var last = -1
+    private var count = 0
+    private var mean = 0f // running bass
+    private var prev: FloatArray? = null
+
+    fun skip(beats: Int) { pos = (pos + beats) % 4 } // beats that were not heard
+
+    fun beat(bass: Float, chroma: FloatArray?) {
+        pos = (pos + 1) % 4; count++
+        mean = if (count == 1) bass else mean + (bass - mean) * 0.1f
+        score[pos] = score[pos] * 0.97f + (if (mean > 0f) bass / mean else 1f)
+        weight[pos] = weight[pos] * 0.97f + 1f
+        val p = prev
+        // each window ends as its beat starts, so a chord change shows one beat late: it counts, doubled, for the previous beat
+        if (chroma != null && p != null) score[last] += chroma.indices.sumOf { abs(chroma[it] - p[it]).toDouble() }.toFloat()
+        prev = chroma; last = pos
+    }
+
+    // Is this beat beat 1? null = not sure yet.
+    val one: Boolean?
+        get() {
+            if (count < 16 || weight.any { it == 0f }) return null
+            val avg = FloatArray(4) { score[it] / weight[it] }
+            val best = avg.indices.maxBy { avg[it] }
+            return if (avg[best] >= 1.25f * (avg.sum() - avg[best]) / 3) pos == best else null
+        }
+}
+
 enum class Section(val label: String) { CALM("calm part"), GROOVE("groove"), BUILD("build-up"), PEAK("peak") }
 
 val SUITED = mapOf(
@@ -94,6 +126,10 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
     private var accBass = 0f
     private var bassRef = 0f // highest 1 s bass, fading over about 30 s
     var energy = 50 // 0..100: higher reaches peak more easily
+    private val bar = BarClock()
+    private var lastBeat = -1L
+    private var sinceBeats = 0 // since the last change
+    private var waited = 0 // beats spent waiting for beat 1 after a section change
     private var start = -1L
     private var since = 0L
     private var shown = Section.GROOVE // the section the current style was picked in
@@ -115,7 +151,14 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
             bassRef = max(bass.sum() / bass.size, bassRef * 0.9917f) // 30 s at 4 bins a second
             acc = 0f; accBass = 0f; n = 0; binStart = now
         }
-        if (a.beat) beats.addLast(now)
+        var step = 1 // beats this one stands for: a long gap hides some
+        if (a.beat) {
+            val period = if (a.bpm > 0f) 60_000f / a.bpm else 0f
+            if (lastBeat >= 0 && period > 0f && now - lastBeat > 1.6f * period) step = ((now - lastBeat) / period).roundToInt()
+            bar.skip(step - 1); bar.beat(a.bass, a.chroma)
+            sinceBeats += step; lastBeat = now
+            beats.addLast(now)
+        }
         if (a.snare || a.hat) hits.addLast(now)
         if (a.kick) { kicks.addLast(now); lastKick = now }
         for (q in listOf(beats, hits, kicks)) while (q.isNotEmpty() && q.first() < now - 4000) q.removeFirst()
@@ -136,14 +179,20 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
                 if (seen == Section.PEAK) { peakAt = now; peakRef = mean(0, 8) ?: 0f; dropAt = -1 }
             }
         }
-        // 32 beats per style, or right after the section changes. 15 s + 1 s to find a beat: never over 16 s.
-        val wait = when {
-            section == shown -> if (a.bpm > 0f) (32 * 60_000 / a.bpm).toLong().coerceIn(8_000L, 15_000L) else 12_000L
-            section == Section.PEAK -> 1000L
-            else -> 2000L
-        }
+        // Within a section a style lasts 16 beats (if that is 8 s) or 32, never over 16 s. A new section takes over on beat 1.
+        val elapsed = now - since
+        val moved = section != shown
+        if (!moved) waited = 0
         val gone = style !in suited.getValue(shown) && style !in patterns[shown].orEmpty() // a pattern no longer allowed
-        if ((changes == 0 || gone || now - since >= wait) && (a.beat || now - (beats.lastOrNull() ?: start) >= 1000)) change(now, false)
+        val go = if (a.beat) {
+            changes == 0 || gone || elapsed >= 15_000 ||
+                if (moved) section == Section.PEAK || bar.one != false || waited++ >= 3
+                else sinceBeats >= 32 || (sinceBeats >= 16 && sinceBeats - step < 16 && elapsed >= 8_000)
+        } else {
+            now - (if (lastBeat < 0) start else lastBeat) >= 1000 && // no beat to wait for
+                (changes == 0 || gone || elapsed >= (if (moved) 2_000 else 12_000))
+        }
+        if (go) change(now, false)
     }
 
     // 0..1 through a build-up (about 8 s), null outside one.
@@ -212,7 +261,7 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
         // never the same style twice running; no coin without patterns, so the sequence is then unchanged
         val pool = if (pats.isNotEmpty() && rnd.nextBoolean()) pats else suited.getValue(section) - style
         style = pool[rnd.nextInt(pool.size)]
-        shown = section; since = now; changes++; cut = drop
+        shown = section; since = now; sinceBeats = 0; waited = 0; changes++; cut = drop
     }
 }
 

@@ -122,6 +122,19 @@ class SmartTest {
         assertTrue(c.all { it.first % 500 == 0L })
     }
 
+    @Test fun anAccentedBassMarksBeatOne() {
+        val c = BarClock()
+        for (i in 0 until 32) {
+            c.beat(if (i % 4 == 0) 2f else 1f, null)
+            if (i < 15) assertTrue(c.one == null) else assertEquals("beat $i", i % 4 == 0, c.one)
+        }
+    }
+
+    @Test fun equalBeatsLeaveBeatOneUnknown() {
+        val c = BarClock()
+        for (i in 0 until 40) { c.beat(1f, FloatArray(12) { 1f / 12 }); assertTrue(c.one == null) }
+    }
+
     @Test fun dropCutsAtOnceToAPeakStyle() {
         val dj = AutoDj(Random(5))
         play(dj, 0, 6000) { 0.3f }

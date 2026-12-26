@@ -10,6 +10,7 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 // Pure maths for music sync (no Android imports so SyncModesTest can run on the JVM).
@@ -131,6 +132,8 @@ fun trimOf(psens: Int) = 10f.pow((psens - 50) / 50f * 12f / 20f)
 interface BeatTracker { fun feed(x: FloatArray): Boolean; fun bpm(): Float; fun confidence(): Float } // confidence 0 = not locked
 
 private const val FRAME = 1024 // samples per analysed block
+private const val LONG = 4096 // samples kept for the pitch classes
+private val NOTES = IntArray(24) { (261.63 * 2.0.pow(it / 12.0)).roundToInt() } // C4..B5
 
 class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
     private var lastBeat = 0L
@@ -140,6 +143,7 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
     private var lastKick = -10_000L
     private val low = Kick(); private val midR = Rise(); private val high = Rise()
     private val x = FloatArray(FRAME)
+    private val long = ShortArray(LONG) // the latest samples, newest last
     private val ev = AudioEvent(TarsosDSPAudioFormat(rate.toFloat(), 16, 1, true, false)).also { it.floatBuffer = x }
     // 0.3 = TarsosDSP's default peak threshold; it keeps the compressed-kick test at 8 beats in 4 s (7 at 0.5, 12 at 0.2)
     private val onsets = ComplexOnsetDetector(FRAME, 0.3).also { d -> d.setHandler { _, _ -> onset = true } }
@@ -153,6 +157,9 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
         var s = 0.0
         for (i in 0 until n) { val v = b[i] / 32768.0; s += v * v }
         val r = sqrt(s / n).toFloat()
+        val keep = min(n, LONG)
+        long.copyInto(long, 0, keep, LONG)
+        b.copyInto(long, LONG - keep, n - keep, n)
         fun band(k: Float, vararg f: Int) = k * f.sumOf { goertzel(b, n, it).toDouble() }.toFloat()
         val bass = band(1f, 60, 120, 200)
         // Both detectors want whole blocks and must see every one, so a short read is skipped.
@@ -181,7 +188,16 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
         if (beat) lastBeat = now
         val floor = if (r > 0.01f) gain.peak * 0.15f else Float.MAX_VALUE
         val body = midR.hit(mid, floor, now); val hat = high.hit(treble, floor, now)
-        return Audio(r, bass, mid, treble, beat, level, kick, body, hat, swing = swing.norm(r, now))
+        return Audio(r, bass, mid, treble, beat, level, kick, body, hat, swing = swing.norm(r, now), chroma = if (beat) chroma() else null)
+    }
+
+    // How much of each of the 12 notes is in the last LONG samples, adding to 1.
+    private fun chroma(): FloatArray {
+        val c = FloatArray(12)
+        NOTES.forEachIndexed { i, f -> c[i % 12] += goertzel(long, LONG, f) }
+        val sum = c.sum()
+        if (sum > 0f) for (i in c.indices) c[i] /= sum
+        return c
     }
 
     // Amplitude of a single frequency in the block.
