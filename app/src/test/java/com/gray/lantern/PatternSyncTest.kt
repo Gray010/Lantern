@@ -10,7 +10,7 @@ import kotlin.random.Random
 class PatternSyncTest {
     private val soft = Audio(0.2f, 0f, 0f, 0f, false, 0f)
     private fun PatternSync.at(now: Long, want: Int? = 0x27, a: Audio = soft, s: Section = Section.GROOVE, climb: Float? = null, user: Int = 80) =
-        frame(now, want, a, s, climb, user, 50, 1f)
+        frame(now, want, a, s, climb, user, 50)
 
     @Test fun picksOnlyRealAndGentlePatterns() {
         val suited = patternSuited(false)
@@ -30,22 +30,19 @@ class PatternSyncTest {
         assertNotNull(p.at(1400).speed)
     }
     @Test fun noPatternYetSendsNothing() { val s = PatternSync().at(1000, want = null); assertNull(s.pattern); assertNull(s.bright); assertNull(s.speed) }
-    @Test fun beatHitsYourSettingThenEases() {
-        val p = PatternSync(); p.at(0)
-        repeat(20) { p.at(500L + it * 50) } // settled
-        assertEquals(80, p.at(1600, a = soft.copy(beat = true)).bright)
-        var low = 80
-        for (t in 1650L..2200L step 50) p.at(t).bright?.let { low = it }
-        assertEquals(48, low)
+    @Test fun brightnessStaysAsSentWhileMusicPlays() {
+        val p = PatternSync(); val loud = soft.copy(level = 0.9f)
+        assertEquals(80, p.at(0, a = loud).bright)
+        for (t in 50L..5000L step 50) {
+            val s = p.at(t, a = loud.copy(beat = t % 500 == 0L))
+            assertNull(s.bright); assertEquals(1f, s.env, 0f)
+        }
     }
-    private fun restAfter(ms: Long): Int { // loud music, one beat at 500 ms, last brightness sent after [ms]
-        val p = PatternSync(); val loud = soft.copy(level = 0.9f); var b = 0
-        p.at(0, a = loud); p.at(500, a = loud.copy(beat = true))
-        for (t in 550L..500 + ms step 50) p.at(t, a = loud).bright?.let { b = it }
-        return b
+    @Test fun soundBringsTheBrightnessStraightBack() {
+        val p = PatternSync(); val silent = Audio(0f, 0f, 0f, 0f, false, 0f)
+        for (i in 0..100) p.at(i * 50L, a = silent)
+        assertEquals(80, p.at(5050).bright)
     }
-    @Test fun loudSongsStillDip() = assertEquals(55, restAfter(400))
-    @Test fun noBeatsRestsBrighter() = assertEquals(68, restAfter(3000))
     @Test fun brightnessStaysBetween1AndYourSetting() {
         for (user in listOf(1, 50, 100)) {
             val p = PatternSync()

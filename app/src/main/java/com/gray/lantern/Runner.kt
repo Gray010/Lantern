@@ -369,7 +369,6 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     }
                     val djPat = if (auto && dj.style !in styleNames) PATTERNS.firstOrNull { it.name == dj.style } else null // Auto picked a pattern
                     val onPat = pat || djPat != null
-                    if (drop && onPat) beat = true // a drop is a full-brightness hit
                     if (drop && store.drops && !onPat) burstUntil = now + 600 // white burst on the drop; a colour would end a pattern
                     if (!pacer.ready(now)) continue
                     val dt = (now - lastSend).coerceAtMost(100); lastSend = now
@@ -389,7 +388,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                         else -> PATTERNS.first { it.name == pdj.style }.let { if (locked == null) it.inDirection(pdj.reverse) else it.sameWay(locked, pdj.reverse) }
                     }
                     // both engines run every frame, so silence and fades carry over between styles and patterns
-                    val played = ps.frame(now, want, input, sec, act.climb(now), bright, dt, trim)
+                    val played = ps.frame(now, want, input, sec, act.climb(now), bright, dt)
                     val step = if (onPat) played else null
                     val pt = want?.let(::findPattern)
                     val named = if (auto) dj.style else sm.name
