@@ -150,6 +150,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 - Presets: Candle `#ff7a1a`, Amber `#ffb347`, Dusk `#ff5e62`, Lavender `#9b7bff`, Warm white `#ffd6a0`. Default fade palette `#ff7a1a`, `#ff3d5e`, `#9b5cff`, `#ffb347`.
 - Build stack: AGP 8.13.2, Kotlin 2.1.0, Gradle 8.14.3 (CI setup-gradle, no wrapper), Compose BOM 2026.06.01, activity-compose 1.13.1, compileSdk 36, targetSdk 35, minSdk 33. NDK + CMake 3.22.1 (AGP default NDK, installed by CI) for `liblantern_aubio` (`lantern_aubio`, abiFilters arm64-v8a/armeabi-v7a, 16 KB page aligned). CI: `testDebugUnitTest assembleRelease`, release minified + shrunk.
 - Manifest permissions: BLUETOOTH_CONNECT, FOREGROUND_SERVICE, FOREGROUND_SERVICE_CONNECTED_DEVICE, FOREGROUND_SERVICE_MEDIA_PROJECTION, FOREGROUND_SERVICE_MICROPHONE, POST_NOTIFICATIONS, RECORD_AUDIO, WAKE_LOCK; feature `companion_device_setup` (not required). Service `.LanternService` type `connectedDevice|microphone|mediaProjection`; also `.LanternTile` (QS tile) and `.ArtListener` (notification listener, album art).
+- Sending the pattern that is already playing: "Carries on, almost like no affect on tapping" (Gray, strip, 2026-12-26), so a resend cannot restart a pattern on the beat.
 - Gray's 4.2 strip checks (`build-59`, 2026-12-23): "patterns do move"; "bright enough, but not synced to beat at all"; "unsynced" (speed); drop hit, lock, style switching, Stop, Bluetooth and pause all "yes"; Auto and Pulse "didn't work well before anyway, it is saying groove when its a beat heavy edm".
 - Beat measurements (synthetic songs in Python, not real music): today 0-55% of beats land on the kick, the planned detector 92-100%. Table and all values: the 4.3 plan. (An earlier 10-20% figure came from one 60 s test signal.)
 - Patterns per palette, from `Patterns.kt`: a one- or two-colour palette has no race, flush or wave pattern and only 1-3 calm ones; pattern colours are only red, yellow, green, cyan, blue, purple and white.
@@ -182,7 +183,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 ## 11. Next steps
 1. **Next action:** Gray installs `build-61` and runs 4.3's strip checks 0-7 from `docs/superpowers/plans/2026-12-23-beat-sync.md` (0 = set Light delay on the Bluetooth speaker, first), then 4.4's checks in `docs/superpowers/plans/2026-12-24-patterns-in-auto.md`.
 2. If the strip disagrees, tune the values the plans name; real songs and the phone-to-strip delay are untested.
-3. Nothing further to design until those checks are back.
+3. Pattern to beat (in design, nothing approved to build): Gray's idea 2026-12-26: keep the movement and change its colour on the beat, e.g. Red running to Blue running. Open: whether the movement restarts or carries on when the colour changes.
 4. Merge 4.1-4.4 to main when Gray asks.
 5. Still unchecked from v4.0: the layout of every screen on the Samsung; evening modes with the screen off (no freezing), pairing dialog and saved strip, connect on open, idle disconnect and QS tile toggle, screen sync delay. Collect bugs one at a time before any fix build.
 6. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
