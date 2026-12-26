@@ -154,15 +154,15 @@ class SmartTest {
         assertEquals(Section.PEAK, drums(AutoDj(Random(6)), 12_000) { it % 500 == 0L }.getValue(11_950L))
 
     @Test fun energySaysHowBusyAPeakMustBe() {
-        assertEquals(Section.GROOVE, drums(AutoDj(Random(6)), 12_000) { false }.getValue(11_950L))
-        assertEquals(Section.PEAK, drums(AutoDj(Random(6)).also { it.energy = 100 }, 12_000) { false }.getValue(11_950L))
+        assertEquals(Section.GROOVE, drums(AutoDj(Random(6)).also { it.energy = 0 }, 12_000) { false }.getValue(11_950L))
+        assertEquals(Section.PEAK, drums(AutoDj(Random(6)), 12_000) { false }.getValue(11_950L))
     }
 
     @Test fun kicksThatStopAreCalmAndPeakWhenTheyReturn() {
         val s = drums(AutoDj(Random(6)), 24_000, { it % 450 == 0L && it !in 12_000L until 20_000L }) { it % 500 == 0L }
         assertEquals(Section.PEAK, s.getValue(11_950L))
         assertEquals(Section.CALM, s.getValue(15_000L))
-        assertEquals(Section.PEAK, s.getValue(22_500L))
+        assertEquals(Section.PEAK, s.getValue(23_950L))
     }
 
     @Test fun hitsSpeedingUpWithoutTheKickAreABuild() {
@@ -170,9 +170,26 @@ class SmartTest {
         assertEquals(Section.BUILD, s.getValue(15_500L))
     }
 
-    @Test fun unevenOrSlowKicksAreNotPeak() {
-        for (kick in listOf<(Long) -> Boolean>({ it % 900 == 0L || it % 900 == 300L }, { it % 900 == 0L }))
-            assertEquals(Section.GROOVE, drums(AutoDj(Random(6)), 12_000, kick) { it % 500 == 0L }.getValue(11_950L))
+    @Test fun slowKicksAreNotPeakButBusyUnevenOnesAre() {
+        assertEquals(Section.GROOVE, drums(AutoDj(Random(6)), 12_000, { it % 900 == 0L }) { it % 500 == 0L }.getValue(11_950L))
+        assertEquals(Section.PEAK, drums(AutoDj(Random(6)), 12_000, { it % 900 == 0L || it % 900 == 300L }) { it % 500 == 0L }.getValue(11_950L))
+    }
+
+    // 10 ms steps, loudness never changes; [kick] and [snare] get the position in a bar of four beats. A beat on every hit.
+    private fun song(bpm: Int, energy: Int, kick: List<Double>, snare: List<Double>): Section {
+        val dj = AutoDj(Random(6)).also { it.energy = energy }
+        val beat = 60_000.0 / bpm
+        fun times(at: List<Double>) = (0 until 40).flatMap { bar -> at.map { Math.round((bar * 4 + it) * beat / 10) * 10 } }.toSet()
+        val k = times(kick); val s = times(snare)
+        for (t in 0L until 20_000L step 10) dj.feed(t, Audio(0.3f, 0f, 0f, 0f, t in k || t in s, kick = t in k, snare = t in s, bpm = bpm.toFloat()), false)
+        return dj.section
+    }
+
+    @Test fun fastUnevenDrumsReachPeak() {
+        assertEquals(Section.PEAK, song(174, 50, listOf(0.0, 2.5), listOf(1.0, 3.0)))
+        assertEquals(Section.GROOVE, song(174, 0, listOf(0.0, 2.5), listOf(1.0, 3.0)))
+        assertEquals(Section.PEAK, song(128, 50, listOf(0.0, 1.0, 2.0, 3.0), emptyList()))
+        assertEquals(Section.GROOVE, song(100, 50, listOf(0.0, 2.0), listOf(1.0, 3.0)))
     }
 
     private val everyHue = listOf(rgbF(255, 0, 64), rgbF(255, 138, 0), rgbF(255, 230, 0), rgbF(61, 255, 106), rgbF(0, 240, 255), rgbF(58, 91, 255), rgbF(176, 0, 255), rgbF(255, 0, 168)) // the default sync palette
