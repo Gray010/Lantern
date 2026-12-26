@@ -24,6 +24,16 @@ class PatternsTest {
         assertEquals(0x28, findPattern(0x27)!!.inDirection(true))
         assertEquals(0xC4, findPattern(0xC4)!!.inDirection(true)) // one-way
     }
+    @Test fun movements() {
+        fun move(id: Int) = findPattern(id)!!.move
+        assertEquals(listOf("running", "dots", "dots", "fade-to", "open/close", "flush open/close", "flush", "7-colour energy"),
+            listOf(0x59, 0x71, 0x81, 0x09, 0x39, 0xBB, 0xB5, 0xD4).map(::move))
+    }
+    @Test fun aNewColourRunsTheSameWay() {
+        val green = findPattern(0x1B)!! // green tail; 0x19 / 0x1A are red tail, forward and back
+        assertEquals(0x1C, green.sameWay(0x1A))
+        assertEquals(0x1B, green.sameWay(0x19))
+    }
     @Test fun sceneText() {
         assertEquals(39, scenePattern("pattern:39"))
         listOf("", "evening:Candle", "pattern:", "pattern:x", "pattern:213", "pattern:-1").forEach { assertNull(scenePattern(it)) }

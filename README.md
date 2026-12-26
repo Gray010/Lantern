@@ -38,7 +38,7 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Style | What the strip does |
 |---|---|
 | Auto | Picks a style to suit the music |
-| Patterns | Plays the controller's moving patterns, with brightness on the beat and speed from the tempo |
+| Patterns | Plays the controller's moving patterns, changing their colour on the beat, with speed from the tempo |
 | Pulse | New colour on each beat |
 | Kick & snare | A colour for each drum, moving to a new pair every 8 kicks |
 | Sparkle | Slowly drifting colour with white glints on hi-hats |
@@ -49,13 +49,13 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Smooth flow | Drifts with the volume |
 | Slow beat | New colour every 4 beats, gently |
 
-Auto compares the last few seconds of the song with the last twenty to tell a calm part from a groove, a build-up or a peak; steady kicks also count as a peak. It changes style on a beat when the part changes, and otherwise every 8 to 15 seconds. A drop changes it straight away.
+Auto listens to the kick, the drum hits and the bass to tell a calm part from a groove, a build-up or a peak; loudness decides only when there is hardly any kick. It changes style on a beat (on beat 1 of the bar when it can tell) when the part changes, and otherwise every 16 or 32 beats. A drop changes it straight away. The Energy slider sets how easily it reaches a peak.
 
 Auto also mixes in the controller's moving patterns, about half the time, choosing only ones close to your sync colours (or the album cover's). A pattern cannot be crossfaded, so it starts and ends with a hard cut. Turn off "Include patterns" on the Music screen to leave them out.
 
 With phone audio, the Light delay slider holds the lights back to match a Bluetooth speaker.
 
-Patterns picks a pattern for each part of the song, or you can lock one.
+Patterns picks a pattern for each part of the song, or you can lock one: it keeps the movement and changes colour on the beat. You can set how often colours change, and turn off flashing patterns at peaks.
 
 You can also build your own styles, choose the sync colours, or take them from a photo or the current album cover.
 

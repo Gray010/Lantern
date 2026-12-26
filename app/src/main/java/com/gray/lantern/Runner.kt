@@ -59,6 +59,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     private var palRgb = palette.map(::rgbOf)
     var autoPatterns by mutableStateOf(store.autoPatterns); private set
     @Volatile private var autoPats: Map<Section, List<String>> = emptyMap() // read by the sync loop
+    var flashy by mutableStateOf(store.flashy); private set
+    @Volatile private var patSuited: Map<Section, List<String>> = emptyMap() // the Patterns style's table, read by the sync loop
     var autoName by mutableStateOf(""); private set // preset Auto is using, or pattern Patterns is playing
     var autoSection by mutableStateOf(Section.GROOVE); private set
     var light by mutableIntStateOf(packRgb(rgbOf(store.color))); private set // colour last sent, for the on-screen glow
@@ -156,7 +158,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         bright = store.bright; palette = store.syncPal
         lock = store.syncPattern.takeIf { findPattern(it) != null }
         syncMode = pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0]
-        autoPatterns = store.autoPatterns
+        autoPatterns = store.autoPatterns; flashy = store.flashy
         useArt(store.artPal); refreshPal()
         if (ble.connected) sendSaved()
     }
@@ -171,10 +173,13 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     private fun refreshPal() {
         palRgb = (art ?: palette).map(::rgbOf)
-        autoPats = if (autoPatterns) patternsFor(palRgb) else emptyMap()
+        autoPats = if (autoPatterns) patternsFor(palRgb, flashy) else emptyMap()
+        patSuited = patternSuited(flashy)
     }
 
     fun useAutoPatterns(on: Boolean) { store.autoPatterns = on; autoPatterns = on; refreshPal() }
+
+    fun useFlashy(on: Boolean) { store.flashy = on; flashy = on; refreshPal() }
 
     fun applyArt(l: List<String>) { if (store.artPal) { art = l; refreshPal() } }
 
@@ -314,7 +319,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
             var beat = false; var kick = false; var snare = false; var hat = false; var lastSend = 0L
             val dd = DropDetector(); var burstUntil = 0L
             val dj = AutoDj(); val engine = SyncEngine()
-            val pdj = AutoDj(suited = PATTERN_SUITED); val ps = PatternSync()
+            val pdj = AutoDj(suited = patSuited); val ps = PatternSync()
             var style = syncMode.name
             var wasPat = false
             var posted = -1
@@ -334,8 +339,13 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val auto = sm.name == AUTO.name
                     val pat = sm.name == PATTERN_STYLE.name
                     val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
-                    if (auto) { dj.patterns = autoPats; dj.feed(now, a.copy(bpm = bpm), drop) }
-                    if (pat) pdj.feed(now, a.copy(bpm = bpm), drop)
+                    val locked = lock
+                    val energy = store.autoEnergy; val pace = store.autoPace // read live
+                    if (auto) { dj.energy = energy; dj.pace = pace; dj.patterns = autoPats; dj.feed(now, a.copy(bpm = bpm), drop) }
+                    if (pat) {
+                        pdj.energy = energy; pdj.pace = pace; pdj.suited = patSuited; pdj.lock = locked?.let(::findPattern)
+                        pdj.feed(now, a.copy(bpm = bpm), drop)
+                    }
                     val djPat = if (auto) PATTERNS.firstOrNull { it.name == dj.style } else null // Auto picked a pattern
                     val onPat = pat || djPat != null
                     if (drop && onPat) beat = true // a drop is a full-brightness hit
@@ -352,7 +362,11 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     if (reconnected) { reconnected = false; ps.reset() }
                     val act = if (pat) pdj else dj
                     val sec = act.section
-                    val want = if (!pat) djPat?.id else lock ?: if (pdj.changes == 0) null else PATTERNS.first { it.name == pdj.style }.id
+                    val want = when {
+                        !pat -> djPat?.id
+                        locked == null && pdj.changes == 0 -> null
+                        else -> PATTERNS.first { it.name == pdj.style }.let { if (locked == null) it.id else it.sameWay(locked) }
+                    }
                     // both engines run every frame, so silence and fades carry over between styles and patterns
                     val played = ps.frame(now, want, input, sec, act.climb(now), bright, dt, trim)
                     val step = if (onPat) played else null

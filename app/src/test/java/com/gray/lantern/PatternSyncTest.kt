@@ -13,12 +13,14 @@ class PatternSyncTest {
         frame(now, want, a, s, climb, user, 50, 1f)
 
     @Test fun picksOnlyRealAndGentlePatterns() {
-        val names = PATTERN_SUITED.values.flatten()
-        assertEquals(Section.entries.toSet(), PATTERN_SUITED.keys)
-        assertTrue(PATTERN_SUITED.values.all { it.size >= 3 })
+        val suited = patternSuited(false)
+        val names = suited.values.flatten()
+        assertEquals(Section.entries.toSet(), suited.keys)
+        assertTrue(suited.values.all { it.size >= 3 })
         assertTrue(names.all { n -> PATTERNS.any { it.name == n } })
         assertTrue(names.none { "strobe" in it || "jump" in it || "marquee" in it })
-        assertEquals(9, PATTERN_SUITED.getValue(Section.PEAK).size)
+        assertEquals(42, suited.getValue(Section.PEAK).size) // tails 8, open and close 13, running 12, race, wave and flush 9
+        assertEquals(58, patternSuited(true).getValue(Section.PEAK).size)
     }
     @Test fun nothingFollowsAPatternFor400Ms() {
         val p = PatternSync()
@@ -79,8 +81,9 @@ class PatternSyncTest {
     }
     @Test fun resetSendsThePatternAgain() { val p = PatternSync(); p.at(0); p.reset(); assertEquals(0x27, p.at(5000).pattern) }
     @Test fun djPlaysPatterns() {
-        val dj = AutoDj(Random(1), PATTERN_SUITED)
+        val suited = patternSuited(true)
+        val dj = AutoDj(Random(1), suited)
         for (t in 0L..30_000L step 50) dj.feed(t, soft.copy(rms = 0.3f, beat = t % 500 == 0L), false)
-        assertTrue(dj.changes >= 2); assertTrue(dj.style in PATTERN_SUITED.getValue(dj.section))
+        assertTrue(dj.changes >= 2); assertTrue(dj.style in suited.getValue(dj.section))
     }
 }

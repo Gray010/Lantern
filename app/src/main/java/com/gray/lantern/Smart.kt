@@ -85,29 +85,32 @@ val SUITED = mapOf(
 
 private fun patternNames(keep: (Pattern) -> Boolean) = PATTERNS.filter(keep).map { it.name }
 
-// The Patterns style's table: no strobes, jumps, marquees, energy, Magic or Auto play.
-val PATTERN_SUITED = mapOf(
+private val PEAK_MOVES = setOf("running", "race", "wave", "flush")
+val FLASHY_MOVES = setOf("jump", "strobe", "marquee", "7-colour energy", "Magic", "Auto play")
+
+// The patterns that suit each part of a song; the flashing ones only at peaks, and only if [flashy].
+fun patternSuited(flashy: Boolean) = mapOf(
     Section.CALM to patternNames { it.group == "Water" || it.group == "Fades" },
     Section.GROOVE to patternNames { it.group == "Flow" || it.group == "Tails" },
     Section.BUILD to patternNames { it.group == "Running" },
-    Section.PEAK to patternNames { it.name.endsWith(" race") || it.name.endsWith(" flush") || it.name.endsWith(" wave") },
+    Section.PEAK to patternNames { it.group == "Tails" || it.group == "Open & close" || it.move in PEAK_MOVES || (flashy && it.move in FLASHY_MOVES) },
 )
 
 private val HUES = mapOf('R' to 0f, 'Y' to 60f, 'G' to 120f, 'C' to 180f, 'B' to 240f, 'P' to 300f)
 
 // The patterns Auto may mix in: their colours are fixed, so each must be close to a palette colour (orange is red and yellow). White goes with anything.
-fun patternsFor(pal: List<FloatArray>): Map<Section, List<String>> {
+fun patternsFor(pal: List<FloatArray>, flashy: Boolean): Map<Section, List<String>> {
     val hsv = pal.map { rgbToHsv(packRgb(it)) }
     val have = HUES.filterValues { h -> hsv.any { c -> c[1] >= 0.4f && abs(c[0] - h).let { min(it, 360 - it) } <= 35f } }.keys
     val pale = hsv.any { it[1] < 0.4f }
     fun fits(p: Pattern) =
         if (p.cols.all { it == 'W' }) pale else p.cols.all { it == 'W' || it in have || (it == '7' && have.size == HUES.size) }
-    val m = PATTERN_SUITED.mapValues { (_, names) -> names.filter { n -> fits(PATTERNS.first { it.name == n }) } }
+    val m = patternSuited(flashy).mapValues { (_, names) -> names.filter { n -> fits(PATTERNS.first { it.name == n }) } }
     return m + (Section.PEAK to m.getValue(Section.PEAK).ifEmpty { m.getValue(Section.BUILD) })
 }
 
 // The Auto mode: kicks, drum hits and bass say which part of the song this is (loudness only as a fallback), then it picks a suited preset (or pattern).
-class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<Section, List<String>> = SUITED) {
+class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, List<String>> = SUITED) {
     var style = "Pulse"; private set
     var patterns: Map<Section, List<String>> = emptyMap() // patterns Auto may mix in, by section
     var section = Section.GROOVE; private set
@@ -130,6 +133,11 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
     private var lastBeat = -1L
     private var sinceBeats = 0 // since the last change
     private var waited = 0 // beats spent waiting for beat 1 after a section change
+    var pace = 1 // pattern colour changes: 0 slower, 1 normal, 2 faster
+    var lock: Pattern? = null // Patterns style: keep this movement, only the colour steps
+        set(v) { if (v != null && v !== field) style = v.name; field = v }
+    private var sinceColour = 0 // beats since the pattern or its colour changed
+    private var colourAt = -1000L
     private var start = -1L
     private var since = 0L
     private var shown = Section.GROOVE // the section the current style was picked in
@@ -156,7 +164,7 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
             val period = if (a.bpm > 0f) 60_000f / a.bpm else 0f
             if (lastBeat >= 0 && period > 0f && now - lastBeat > 1.6f * period) step = ((now - lastBeat) / period).roundToInt()
             bar.skip(step - 1); bar.beat(a.bass, a.chroma)
-            sinceBeats += step; lastBeat = now
+            sinceBeats += step; sinceColour += step; lastBeat = now
             beats.addLast(now)
         }
         if (a.snare || a.hat) hits.addLast(now)
@@ -166,7 +174,7 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
         if (now < steadyUntil) steadyAt = now
         if (drop) {
             section = Section.PEAK; candidate = Section.PEAK; candidateAt = now; peakAt = now; noPeakUntil = 0; dropAt = now
-            change(now, true)
+            if (lock == null) change(now, true)
             return
         }
         if (binDone) {
@@ -192,7 +200,25 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
             now - (if (lastBeat < 0) start else lastBeat) >= 1000 && // no beat to wait for
                 (changes == 0 || gone || elapsed >= (if (moved) 2_000 else 12_000))
         }
-        if (go) change(now, false)
+        if (go && lock == null) change(now, false) else if (a.beat) recolour(now)
+    }
+
+    // The same movement in its next allowed colour, every few beats. Not a style change.
+    private fun recolour(now: Long) {
+        val cur = PATTERNS.firstOrNull { it.name == style } ?: return
+        var every = if (PATTERNS.count { it.move == cur.move } <= 3) 4 else when (section) {
+            Section.CALM -> 8
+            Section.GROOVE -> 4
+            Section.BUILD -> if ((climb(now) ?: 0f) > 0.6f) 2 else 4
+            Section.PEAK -> 2
+        }
+        if (pace == 0) every *= 2 else if (pace == 2) every = max(1, every / 2)
+        if (sinceColour < every || now - colourAt < 600) return
+        val allowed = patterns[shown]?.takeIf { style in it } ?: suited.getValue(shown)
+        val pool = PATTERNS.filter { it.move == cur.move && (lock != null || it.name in allowed) }.map { it.name } // a lock takes every colour
+        if (pool.isEmpty()) return
+        style = pool[(pool.indexOf(style) + 1) % pool.size]
+        sinceColour = 0; colourAt = now
     }
 
     // 0..1 through a build-up (about 8 s), null outside one.
@@ -257,11 +283,14 @@ class AutoDj(private val rnd: Random = Random.Default, private val suited: Map<S
     }
 
     private fun change(now: Long, drop: Boolean) {
-        val pats = patterns[section].orEmpty() - style
+        val move = PATTERNS.firstOrNull { it.name == style }?.move
+        // a new movement if there is one, else at least another pattern
+        fun fresh(l: List<String>) = (l - style).let { rest -> rest.filter { n -> move == null || PATTERNS.firstOrNull { it.name == n }?.move != move }.ifEmpty { rest } }
+        val pats = fresh(patterns[section].orEmpty())
         // never the same style twice running; no coin without patterns, so the sequence is then unchanged
-        val pool = if (pats.isNotEmpty() && rnd.nextBoolean()) pats else suited.getValue(section) - style
+        val pool = if (pats.isNotEmpty() && rnd.nextBoolean()) pats else fresh(suited.getValue(section))
         style = pool[rnd.nextInt(pool.size)]
-        shown = section; since = now; sinceBeats = 0; waited = 0; changes++; cut = drop
+        shown = section; since = now; sinceBeats = 0; waited = 0; sinceColour = 0; colourAt = now; changes++; cut = drop
     }
 }
 

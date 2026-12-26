@@ -124,6 +124,17 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
         }
     }
 
+    if (auto || patterns) {
+        var pace by remember { mutableIntStateOf(store.autoPace) }
+        T("Pattern colour changes")
+        Segmented(listOf("Slower" to 0, "Normal" to 1, "Faster" to 2), pace) { pace = it; store.autoPace = it }
+        var energy by remember { mutableIntStateOf(store.autoEnergy) }
+        Labeled("Energy", "$energy") { GSlider(energy.toFloat(), 0f..100f, "Energy") { energy = it.toInt(); store.autoEnergy = energy } }
+        T("Higher reaches peak more easily", 12, Dim)
+        Pill("Flashing patterns at peaks", runner.flashy, { runner.useFlashy(!runner.flashy) }, Modifier.fillMaxWidth())
+        T("Turn off for guests sensitive to flashing lights", 12, Dim)
+    }
+
     Labeled("Brightness", "${runner.bright}%") { GSlider(runner.bright.toFloat(), 1f..100f, "Brightness") { runner.changeBright(it.toInt()) } }
     var psens by remember { mutableIntStateOf(store.psens) }
     Labeled("Sensitivity", "%+.0f dB".format((psens - 50) / 50f * 12f)) {
@@ -180,6 +191,7 @@ private fun PatternBlock(runner: Runner, go: (String) -> Unit) {
         else if (runner.lock == null) runner.lockPattern(PATTERNS.firstOrNull { it.name == runner.autoName }?.id ?: 0x27)
     }
     T(locked?.name ?: "Changes with the song", 12, Dim)
+    if (locked != null) T("Keeps this movement, colours follow the beat", 12, Dim)
 }
 
 @Composable

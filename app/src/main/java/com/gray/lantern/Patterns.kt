@@ -58,6 +58,16 @@ val PATTERNS: List<Pattern> = listOf(
     singles("More", 0xD4, "energy", "7"),
 ).flatten()
 
+private val MOVES = listOf("flush open/close", "open/close", "water", "flow", "tail", "running", "fade", "gradual", "race", "wave", "flush", "jump", "strobe", "marquee")
+
+// The same movement in another colour has the same value.
+val Pattern.move: String
+    get() = MOVES.firstOrNull { name.endsWith(" $it") }
+        ?: if (group == "Running") "dots" else if (name.startsWith("6-colour to ")) "fade-to" else name
+
+// This pattern, running the same way as pattern number [id] does.
+fun Pattern.sameWay(id: Int): Int = inDirection(findPattern(id)?.back == id)
+
 fun findPattern(id: Int): Pattern? = PATTERNS.firstOrNull { it.id == id || it.back == id }
 
 fun Pattern.inDirection(reverse: Boolean): Int = if (reverse) back ?: id else id

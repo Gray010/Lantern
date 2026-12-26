@@ -96,6 +96,9 @@ class Store(private val p: SharedPreferences) {
     var autoSync: Boolean get() = p.getBoolean("autoSync", false); set(v) = p.edit().putBoolean("autoSync", v).apply()
     var artPal: Boolean get() = p.getBoolean("artPal", false); set(v) = p.edit().putBoolean("artPal", v).apply()
     var autoPatterns: Boolean get() = p.getBoolean("autoPatterns", true); set(v) = p.edit().putBoolean("autoPatterns", v).apply()
+    var autoPace: Int get() = p.getInt("autoPace", 1); set(v) = p.edit().putInt("autoPace", v).apply() // pattern colour changes: 0 slower, 1 normal, 2 faster
+    var autoEnergy: Int get() = p.getInt("autoEnergy", 50); set(v) = p.edit().putInt("autoEnergy", v).apply()
+    var flashy: Boolean get() = p.getBoolean("flashy", true); set(v) = p.edit().putBoolean("flashy", v).apply()
     var scenes: List<Scene> // one per line: name|colour|brightness|mode ("", "evening:Candle", "sync:Pulse" or "pattern:39")
         get() = runCatching { (p.getString("scenes", "") ?: "").lines().filter { it.isNotBlank() }.map { l -> l.split("|").let { Scene(it[0], it[1], it[2].toInt(), it[3]) } } }.getOrDefault(emptyList())
         set(v) = p.edit().putString("scenes", v.joinToString("\n") { "${it.name}|${it.color}|${it.bright}|${it.mode}" }).apply()

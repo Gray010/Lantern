@@ -179,33 +179,89 @@ class SmartTest {
     private fun colsOf(n: String) = PATTERNS.first { it.name == n }.cols
 
     @Test fun patternsMatchThePalette() {
-        val m = patternsFor(listOf(rgbF(255, 0, 0), rgbF(0, 0, 255)))
+        val m = patternsFor(listOf(rgbF(255, 0, 0), rgbF(0, 0, 255)), false)
         assertTrue(m.values.flatten().all { n -> colsOf(n).all { it in "RBW" } && colsOf(n) != "W" })
         assertTrue(m.getValue(Section.GROOVE).isNotEmpty() && m.getValue(Section.CALM).isEmpty())
-        assertTrue(m.getValue(Section.PEAK).isNotEmpty()) // no peak pattern fits, so running ones
-        assertEquals(m.getValue(Section.BUILD), m.getValue(Section.PEAK))
+        assertTrue(m.getValue(Section.PEAK).isNotEmpty())
     }
     @Test fun orangeIsRedAndYellow() =
-        assertTrue("Red-yellow gradual" in patternsFor(listOf(rgbF(255, 128, 0))).getValue(Section.CALM))
+        assertTrue("Red-yellow gradual" in patternsFor(listOf(rgbF(255, 128, 0)), false).getValue(Section.CALM))
     @Test fun rainbowsNeedEveryHue() {
-        assertEquals(9, patternsFor(everyHue).getValue(Section.PEAK).size)
-        assertTrue(patternsFor(everyHue.take(4)).values.flatten().none { '7' in colsOf(it) })
+        assertEquals(39, patternsFor(everyHue, false).getValue(Section.PEAK).size) // all but the three all-white ones
+        assertTrue(patternsFor(everyHue.take(4), false).values.flatten().none { '7' in colsOf(it) })
     }
     @Test fun autoMixesPatternsAboutHalfTheTime() {
-        val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue) }
+        val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue, true) }
         val s = play(dj, 0, 600_000) { 0.3f }.map { it.second }
         val share = s.count { n -> PRESETS.none { it.name == n } } / s.size.toDouble()
         assertTrue("$share", share in 0.3..0.7)
         s.zipWithNext { a, b -> assertTrue(a != b) }
     }
     @Test fun aPatternThatNoLongerFitsIsLeftOnTheNextBeat() {
-        val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue) }
+        val dj = AutoDj(Random(9)).also { it.patterns = patternsFor(everyHue, true) }
         var t = 0L
         while (PRESETS.any { it.name == dj.style } && t < 300_000) { play(dj, t, 500) { 0.3f }; t += 500 }
         assertTrue(PRESETS.none { it.name == dj.style })
         dj.patterns = emptyMap()
         play(dj, t, 550) { 0.3f }
         assertTrue(PRESETS.any { it.name == dj.style })
+    }
+
+    private fun moveOf(n: String) = PATTERNS.first { it.name == n }.move
+
+    // Beats every 500 ms; returns (time, pattern) each time the pattern changes.
+    private fun colours(dj: AutoDj, from: Long, ms: Long, rms: Float = 0.3f): List<Pair<Long, String>> {
+        val out = ArrayList<Pair<Long, String>>()
+        for (t in from until from + ms step 50) {
+            val was = dj.style
+            dj.feed(t, au(rms, t % 500 == 0L), false)
+            if (dj.style != was) out.add(t to dj.style)
+        }
+        return out
+    }
+    private fun gaps(c: List<Pair<Long, String>>) = c.zipWithNext { a, b -> b.first - a.first }
+    private fun locked(id: Int) = AutoDj(Random(1), patternSuited(false)).also { it.lock = findPattern(id) }
+
+    @Test fun colourChangesFollowTheSection() {
+        val dj = locked(0x19) // red tail
+        val groove = colours(dj, 0, 12_000)
+        assertEquals("Green tail", groove[0].second)
+        assertTrue("$groove", groove.size >= 4 && gaps(groove).all { it == 2000L }) // every 4 beats
+        dj.feed(12_000, au(0.3f, true), true)
+        val peak = colours(dj, 12_050, 6000)
+        assertEquals(Section.PEAK, dj.section)
+        assertTrue("$peak", peak.size >= 4 && gaps(peak).all { it == 1000L })
+        assertTrue((groove + peak).all { moveOf(it.second) == "tail" })
+        val calm = locked(0x19)
+        colours(calm, 0, 22_000)
+        val c = colours(calm, 22_000, 9500, 0.1f).filter { it.first > 23_500 }
+        assertEquals(Section.CALM, calm.section)
+        assertTrue("$c", c.size >= 2 && gaps(c).all { it == 4000L }) // every 8 beats
+    }
+
+    @Test fun paceSlowsAndQuickensColourChanges() {
+        assertTrue(gaps(colours(locked(0x19).also { it.pace = 0 }, 0, 20_000)).all { it == 4000L })
+        assertTrue(gaps(colours(locked(0x19).also { it.pace = 2 }, 0, 20_000)).all { it == 1000L })
+    }
+
+    @Test fun aMovementWithOneColourStays() = assertTrue(colours(locked(0xD4), 0, 30_000).isEmpty())
+
+    @Test fun aNewColourKeepsTheMovement() {
+        val dj = AutoDj(Random(1), patternSuited(false))
+        var recoloured = 0
+        for (t in 0L until 60_000L step 50) {
+            val was = dj.style; val n = dj.changes
+            dj.feed(t, au(0.3f, t % 500 == 0L), false)
+            if (dj.changes == n && dj.style != was) { assertEquals(moveOf(was), moveOf(dj.style)); recoloured++ }
+        }
+        assertTrue("$recoloured", recoloured > 10)
+    }
+
+    @Test fun flashingPatternsOnlyAtPeaksAndOnlyWhenOn() {
+        fun flashing(m: Map<Section, List<String>>) = m.filterValues { l -> l.any { moveOf(it) in FLASHY_MOVES } }.keys
+        assertEquals(setOf(Section.PEAK), flashing(patternSuited(true)))
+        assertTrue(flashing(patternSuited(false)).isEmpty())
+        assertTrue(flashing(patternsFor(everyHue, false)).isEmpty())
     }
 
     @Test fun hsvRoundTrip() {
