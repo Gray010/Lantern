@@ -71,7 +71,11 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     private val main = Handler(Looper.getMainLooper())
     // Evening modes tick on a timer; without this the CPU sleeps with the screen off and the light freezes.
     private val wake = app.getSystemService(PowerManager::class.java).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lantern:mode").apply { setReferenceCounted(false) }
-    var syncMode by mutableStateOf(pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0])
+    private var selected by mutableStateOf(pickableModes(store.syncModes).firstOrNull { it.name == store.syncSel } ?: PRESETS[0])
+    var syncMode: SyncMode
+        get() = selected
+        set(v) { if (v.name != selected.name) holding = false; selected = v }
+    var holding by mutableStateOf(false); private set // "Keep this" on the Music screen
     var powered by mutableStateOf(true); private set // what the strip is really doing, for the On/Off button
     var projReq: Pair<Int, Intent>? = null // projection result handed to the service
     private var proj = CompletableDeferred<MediaProjection?>()
@@ -123,6 +127,8 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         if (id != null && findPattern(id) == null) return
         lock = id; store.syncPattern = id ?: -1
     }
+
+    fun holdStyle(on: Boolean) { holding = on }
 
     fun setPower(on: Boolean) {
         powered = on; ble.send("p", if (on) Cmd.on() else Cmd.off())
@@ -233,7 +239,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         if (patterned) ble.send("sp", Cmd.speed(store.fspeed)) // e.g. an evening scene started over a sync pattern
         patterned = false
         keep(null)
-        running = name; last = -1
+        running = name; last = -1; holding = false // a new run has to pick a style first
         if (!powered) setPower(true)
         ble.send("b", Cmd.bright(store.bright))
         ble.fast(io) // io = music or screen sync
@@ -245,6 +251,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     fun stop() {
         job?.cancel(); job = null
         wake.release(); ble.fast(false)
+        holding = false
         if (running != null || pattern != null) {
             if (patterned) ble.send("sp", Cmd.speed(store.fspeed)) // before sendSaved(), which ends the pattern
             patterned = false
@@ -341,9 +348,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val bpm = an.bpm().takeIf { it > 0f } ?: lt.bpm().toFloat() // aubio when locked on, else the median beat gap
                     val locked = lock
                     val energy = store.autoEnergy; val pace = store.autoPace // read live
-                    if (auto) { dj.energy = energy; dj.pace = pace; dj.patterns = autoPats; dj.feed(now, a.copy(bpm = bpm), drop) }
+                    if (auto) { dj.energy = energy; dj.pace = pace; dj.patterns = autoPats; dj.hold = holding; dj.feed(now, a.copy(bpm = bpm), drop) }
                     if (pat) {
-                        pdj.energy = energy; pdj.pace = pace; pdj.suited = patSuited; pdj.lock = locked?.let(::findPattern)
+                        pdj.energy = energy; pdj.pace = pace; pdj.suited = patSuited; pdj.lock = locked?.let(::findPattern); pdj.hold = holding
                         pdj.feed(now, a.copy(bpm = bpm), drop)
                     }
                     val djPat = if (auto) PATTERNS.firstOrNull { it.name == dj.style } else null // Auto picked a pattern

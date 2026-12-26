@@ -148,6 +148,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
     var cut = false; private set // the last change was a drop: no crossfade
     var reverse = false; private set // the pattern runs backwards
     private var sinceFlip = 0 // beats since it last turned round
+    var hold = false // "Keep this": no style change, drops included; colours, speed and direction go on
     private val bins = ArrayDeque<Float>() // mean rms per 250 ms, newest last, 20 s
     private var acc = 0f; private var n = 0; private var binStart = 0L
     private val beats = ArrayDeque<Long>() // last 4 s
@@ -206,6 +207,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
         // within a beat of 8, 16, 24... beats since the last change: where songs tend to turn
         val near = sinceBeats % 8 in listOf(7, 0, 1)
         if (counted && !a.guess && novelty.beat(a, near)) fresh = true
+        if (hold) fresh = false // a new sound while held is not saved up
         if (a.beat && !a.guess) beats.addLast(now) // filled-in beats never keep a section alive
         if (a.snare || a.hat) hits.addLast(now)
         if (a.snare && !a.guess) snares.addLast(now)
@@ -215,7 +217,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
         if (now < steadyUntil) steadyAt = now
         if (drop) {
             section = Section.PEAK; candidate = Section.PEAK; candidateAt = now; peakAt = now; noPeakUntil = 0; dropAt = now
-            if (lock == null) change(now, true)
+            if (lock == null && !hold) change(now, true)
             return
         }
         if (binDone) {
@@ -239,7 +241,7 @@ class AutoDj(private val rnd: Random = Random.Default, var suited: Map<Section, 
             now - (if (lastBeat < 0) start else lastBeat) >= 1000 && // no beat to wait for
                 (changes == 0 || gone || (moved && now - since >= 2_000))
         }
-        if (go && lock == null) change(now, false) else if (a.beat) recolour(now, period)
+        if (go && lock == null && !hold) change(now, false) else if (a.beat) recolour(now, period)
     }
 
     // The same movement in its next allowed colour, every few beats, and now and then the other way. Not a style change.

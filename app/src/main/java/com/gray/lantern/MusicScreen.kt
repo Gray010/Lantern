@@ -90,6 +90,11 @@ private fun MainPage(store: Store, runner: Runner, ui: Ui, go: (String) -> Unit,
         }
     }
 
+    if (runner.running == MIC && (auto || (patterns && runner.lock == null))) {
+        val keeping = if (runner.holding) "Keeping ${runner.autoName.ifEmpty { sel.name }}. Tap to let Auto go on." else "Keep this"
+        Pill(keeping, runner.holding, { runner.holdStyle(!runner.holding) }, Modifier.fillMaxWidth(), lines = 2)
+    }
+
     SectionHead("Styles", "See all") { go("styles") }
     val stripes = remember(pal, custom) { pickableModes(custom).map { it to styleStripes(it, pal) } }
     Row(Modifier.bleed(4.dp).horizontalScroll(rememberScrollState()).height(IntrinsicSize.Max), Arrangement.spacedBy(8.dp)) {

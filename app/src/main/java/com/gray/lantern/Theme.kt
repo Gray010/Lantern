@@ -172,7 +172,7 @@ fun Ico(path: String, size: Dp = 22.dp, tint: Color = Frost, desc: String? = nul
 @Composable
 fun Pill(
     label: String, on: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier,
-    accent: Color = LocalAccent.current, enabled: Boolean = true, lead: Color? = null, onLong: (() -> Unit)? = null,
+    accent: Color = LocalAccent.current, enabled: Boolean = true, lead: Color? = null, onLong: (() -> Unit)? = null, lines: Int = 1,
 ) {
     val shape = RoundedCornerShape(50)
     val bg by animateColorAsState(if (on) accent.copy(alpha = 0.18f) else Fill, motion())
@@ -184,7 +184,7 @@ fun Pill(
             Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally), Alignment.CenterVertically,
         ) {
             if (lead != null) Box(Modifier.size(20.dp).shadow(8.dp, CircleShape, ambientColor = lead, spotColor = lead).background(lead, CircleShape))
-            T(label, 13, bold = on, maxLines = 1)
+            T(label, 13, bold = on, maxLines = lines)
         }
     }
 }

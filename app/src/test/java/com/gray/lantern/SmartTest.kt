@@ -147,6 +147,22 @@ class SmartTest {
         assertTrue(c.all { it.first % 500 == 0L })
     }
 
+    @Test fun keepThisHoldsThroughADropAndANewPart() {
+        val dj = AutoDj(Random(5))
+        play(dj, 0, 20_000) { 0.3f }
+        dj.hold = true
+        val kept = dj.style
+        dj.feed(20_000, au(0.5f, true), true)
+        play(dj, 20_050, 8000) { 0.1f }
+        assertEquals(Section.CALM, dj.section)
+        assertEquals(1, dj.changes)
+        assertEquals(kept, dj.style)
+        dj.hold = false
+        play(dj, 28_050, 500) { 0.1f } // the part moved on: it follows on the next beat
+        assertEquals(2, dj.changes)
+        assertTrue(dj.style in SUITED.getValue(Section.CALM))
+    }
+
     @Test fun anAccentedBassMarksBeatOne() {
         val c = BarClock()
         for (i in 0 until 32) {
