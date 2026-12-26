@@ -214,7 +214,8 @@ private fun ModePreview(mode: SyncMode, pal: List<FloatArray>) {
     var cols by remember { mutableStateOf(List(32) { FloatArray(3) }) }
     LaunchedEffect(mode, pal) {
         val st = SyncState(); var t = 0L
-        fun step() { t += 60; cols = cols.drop(1) + syncFrame(mode, st, fakeAudio(t, t - 60), pal, 60, 1f) }
+        val p = if (mode.jumps) beatPalette(pal) else pal
+        fun step() { t += 60; cols = cols.drop(1) + syncFrame(mode, st, fakeAudio(t, t - 60), p, 60, 1f) }
         repeat(32) { step() }
         if (!reduced) life.repeatOnLifecycle(Lifecycle.State.STARTED) { while (true) { delay(60); step() } } // idle while off screen
     }

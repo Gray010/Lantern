@@ -50,6 +50,33 @@ fun unclash(custom: List<SyncMode>, sel: String): Pair<List<SyncMode>, String> {
     return custom.map { it.copy(name = free(it.name)) } to (if (custom.any { it.name == sel }) free(sel) else sel)
 }
 
+// Styles that jump from colour to colour on the beat; glide and volume styles keep the user's order.
+val SyncMode.jumps get() = reacts == Reacts.BEAT && motion != Motion.DRIFT
+
+// How different two colours look: hue (as far as both are saturated) plus saturation. Brightness is the envelope's job.
+fun colourStep(a: FloatArray, b: FloatArray): Float {
+    val x = rgbToHsv(packRgb(a)); val y = rgbToHsv(packRgb(b))
+    val h = abs(x[0] - y[0]).let { min(it, 360 - it) }
+    return h / 180 * min(x[1], y[1]) + abs(x[1] - y[1])
+}
+
+// The palette in an order where every change shows; if some step still cannot, each colour is paired with a paler or dimmer self.
+fun beatPalette(pal: List<FloatArray>): List<FloatArray> {
+    if (pal.isEmpty()) return pal
+    fun smallest(l: List<FloatArray>) = l.indices.minOf { colourStep(l[it], l[(it + 1) % l.size]) }
+    val order = pal.indices.map { start ->
+        val rest = pal.toMutableList()
+        val out = mutableListOf(rest.removeAt(start))
+        while (rest.isNotEmpty()) {
+            val next = rest.indices.maxBy { colourStep(out.last(), rest[it]) }
+            out.add(rest.removeAt(next))
+        }
+        out
+    }.maxBy { smallest(it) }
+    if (order.size > 1 && smallest(order) >= 0.25f) return order
+    return order.flatMap { listOf(it, if (rgbToHsv(packRgb(it))[1] < 0.4f) scale(it, 0.5f) else mix(it, GLINT, 0.55f)) }
+}
+
 // Stored as "name|from|reacts|motion|speed"; the UI strips '|' from names.
 fun SyncMode.encode() = "$name|${from.name}|${reacts.name}|${motion.name}|$speed"
 fun decodeMode(s: String) = s.split("|").let { SyncMode(it[0], From.valueOf(it[1]), Reacts.valueOf(it[2]), Motion.valueOf(it[3]), it[4].toInt()) }
@@ -339,7 +366,9 @@ class SyncEngine {
     val quiet get() = state.quiet // seconds of silence, for the live stats
 
     // [offset] rotates the starting palette colour.
-    fun frame(m: SyncMode, a: Audio, pal: List<FloatArray>, offset: Int, dtMs: Long, trim: Float, cut: Boolean): FloatArray {
+    fun frame(
+        m: SyncMode, a: Audio, pal: List<FloatArray>, offset: Int, dtMs: Long, trim: Float, cut: Boolean, beatPal: List<FloatArray> = pal,
+    ): FloatArray {
         val prev = mode
         if (prev != null && prev.name != m.name) {
             old = if (cut) null else Triple(prev, state, off)
@@ -347,11 +376,11 @@ class SyncEngine {
             fade = 0f
         }
         mode = m; off = offset
-        fun rot(k: Int) = List(pal.size) { pal[(it + k) % pal.size] }
-        val c = syncFrame(m, state, a, rot(offset), dtMs, trim)
+        fun rot(of: SyncMode, k: Int) = (if (of.jumps) beatPal else pal).let { p -> List(p.size) { p[(it + k) % p.size] } }
+        val c = syncFrame(m, state, a, rot(m, offset), dtMs, trim)
         val o = old ?: return c
         fade += dtMs / 1000f / CROSSFADE_S
         if (fade >= 1f) { old = null; return c }
-        return mix(syncFrame(o.first, o.second, a, rot(o.third), dtMs, trim), c, fade)
+        return mix(syncFrame(o.first, o.second, a, rot(o.first, o.third), dtMs, trim), c, fade)
     }
 }

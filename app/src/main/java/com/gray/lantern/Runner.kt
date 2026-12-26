@@ -57,6 +57,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
     var palette by mutableStateOf(store.syncPal); private set
     var art by mutableStateOf<List<String>?>(null); private set // palette from the current track's cover, overrides [palette]
     private var palRgb = palette.map(::rgbOf)
+    private var beatRgb = palRgb // the same colours as beat styles step through them, see beatPalette()
     var autoPatterns by mutableStateOf(store.autoPatterns); private set
     @Volatile private var autoPats: Map<Section, List<String>> = emptyMap() // read by the sync loop
     var flashy by mutableStateOf(store.flashy); private set
@@ -179,6 +180,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
 
     private fun refreshPal() {
         palRgb = (art ?: palette).map(::rgbOf)
+        beatRgb = beatPalette(palRgb)
         autoPats = if (autoPatterns) patternsFor(palRgb, flashy) else emptyMap()
         patSuited = patternSuited(flashy)
     }
@@ -380,7 +382,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val pt = want?.let(::findPattern)
                     val mode = if (onPat) PRESETS[0] else if (auto) PRESETS.first { it.name == dj.style } else sm
                     // nothing visible to crossfade from after a pattern, so cut
-                    val col = engine.frame(mode, input, palRgb, if (auto) dj.changes else 0, dt, trim, cut = !auto || dj.cut || left)
+                    val col = engine.frame(mode, input, palRgb, if (auto) dj.changes else 0, dt, trim, cut = !auto || dj.cut || left, beatPal = beatRgb)
                     // on a pattern the colour only drives the on-screen lamp and the live stats; null until a pattern is chosen
                     val c = if (step == null) (if (now < burstUntil) WHITE else col) else pt?.let { scale(patternStripes(it)[0], step.env) }
                     beat = false; kick = false; snare = false; hat = false

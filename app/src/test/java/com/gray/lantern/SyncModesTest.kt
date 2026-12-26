@@ -286,6 +286,28 @@ class SyncModesTest {
         assertEquals(0.65f * 255f, c.max(), 0.5f)
     }
 
+    private fun steps(l: List<FloatArray>) = l.indices.map { colourStep(l[it], l[(it + 1) % l.size]) }
+
+    @Test fun theDefaultPaletteIsReorderedSoEveryStepShows() {
+        val def = listOf(
+            rgbF(255, 0, 64), rgbF(255, 138, 0), rgbF(255, 230, 0), rgbF(61, 255, 106),
+            rgbF(0, 240, 255), rgbF(58, 91, 255), rgbF(176, 0, 255), rgbF(255, 0, 168),
+        )
+        val out = beatPalette(def)
+        assertEquals(def.map(::packRgb).sorted(), out.map(::packRgb).sorted())
+        assertTrue("${steps(out)}", steps(out).all { it >= 0.25f })
+    }
+
+    @Test fun coloursTooCloseGetAPaleOrDimPartner() {
+        val reds = beatPalette(listOf(rgbF(255, 0, 0), rgbF(255, 10, 0)))
+        assertEquals(4, reds.size)
+        assertTrue("${steps(reds)}", steps(reds).all { it >= 0.25f })
+        val white = beatPalette(listOf(rgbF(255, 255, 255)))
+        assertEquals(2, white.size)
+        assertArrayEquals(rgbF(255, 255, 255), white[0], 0f)
+        assertEquals(127.5f, white[1].max(), 0.5f)
+    }
+
     @Test fun builtInOrder() = assertEquals(
         listOf("Auto", "Patterns", "Pulse", "Kick & snare", "Sparkle", "Tempo wash", "Ember", "Spectrum", "Beat flash", "Smooth flow", "Slow beat"),
         pickableModes(emptyList()).map { it.name },

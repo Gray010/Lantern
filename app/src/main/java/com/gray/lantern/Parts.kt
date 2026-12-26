@@ -153,7 +153,8 @@ fun styleStripes(m: SyncMode, pal: List<FloatArray>): List<FloatArray> {
     if (m.name == AUTO.name) return listOf("Ember", "Tempo wash", "Pulse").flatMap { n -> styleStripes(PRESETS.first { it.name == n }, pal).take(20) }
     if (m.name == PATTERN_STYLE.name) return listOf(0x27, 0x93, 0x4D).flatMap { patternStripes(findPattern(it)!!) }
     val s = SyncState()
-    return (1..120).map { syncFrame(m, s, fakeAudio(it * 50L, it * 50L - 50), pal, 50, 1f) }.filterIndexed { i, _ -> i % 2 == 0 }
+    val p = if (m.jumps) beatPalette(pal) else pal
+    return (1..120).map { syncFrame(m, s, fakeAudio(it * 50L, it * 50L - 50), p, 50, 1f) }.filterIndexed { i, _ -> i % 2 == 0 }
 }
 
 // Preview colours for an evening effect.
