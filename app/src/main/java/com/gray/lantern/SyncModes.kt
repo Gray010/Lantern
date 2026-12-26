@@ -28,6 +28,7 @@ val PRESETS = listOf(
     SyncMode("Spectrum", From.SPECTRUM, Reacts.VOLUME, Motion.DRIFT, 50, true),
     SyncMode("Beat flash", From.PALETTE, Reacts.BEAT, Motion.FLASH, 10, true),
     SyncMode("Smooth flow", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 30, true),
+    SyncMode("Slow beat", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true),
 )
 
 fun allSyncModes(custom: List<SyncMode>) = PRESETS + custom
@@ -209,9 +210,10 @@ class SyncState {
 
 const val QUIET = 0.004f // rms below this counts as silence
 // Brightness floors: the low point of each envelope, 1 = full.
-private const val LOW = 0.45f // beat and volume styles
+private const val LOW = 0.45f // volume styles
+private const val BEAT_LOW = 0.65f // beat styles: colour carries the beat, brightness only dips
 private const val GENTLE_LOW = 0.55f // Ember, Tempo wash, drifting palette
-private const val FLASH_LOW = 0.35f // Flash motion
+private const val FLASH_LOW = 0.5f // Flash motion
 private const val BEAT_LVL = 0.4f // how much loudness lifts a beat style between beats
 private val DEEP_ORANGE = rgbF(255, 60, 0)
 private val AMBER = rgbF(255, 150, 30)
@@ -227,7 +229,7 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
     s.slow += (raw - s.slow) * min(1f, dt / 0.4f)
     val lvl = s.lvl
     s.flash = max(0f, s.flash - dt / (0.12f + m.speed * 0.0028f)) // linear to fully dark: 120 ms at speed 0, 400 ms at 100
-    fun onBeat() = (LOW + (1 - LOW) * max(s.flash, BEAT_LVL * lvl)) * s.gain
+    fun onBeat() = (BEAT_LOW + (1 - BEAT_LOW) * max(s.flash, BEAT_LVL * lvl)) * s.gain
     val loud = (LOW + (1 - LOW) * lvl) * s.gain
     val gentle = (GENTLE_LOW + (1 - GENTLE_LOW) * s.slow) * s.gain
     if (m.builtin) when (m.name) {
@@ -247,6 +249,11 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
         "Tempo wash" -> {
             s.target += dt * (if (a.bpm in 40f..220f) a.bpm else 90f) / 240f // one colour per 4 beats
             return scale(cyc(pal, s.target), gentle)
+        }
+        "Slow beat" -> {
+            if (a.beat) s.target += 0.25f // the next colour every 4 beats
+            s.phase = min(floor(s.target), s.phase + dt / 0.5f) // eased over 0.5 s
+            return scale(cyc(pal, s.phase), gentle)
         }
         "Ember" -> {
             s.ember += (lvl - s.ember) * min(1f, dt * 1.5f)

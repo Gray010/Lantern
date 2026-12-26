@@ -32,10 +32,10 @@ class SyncModesTest {
         val m = preset("Pulse")
         val s = SyncState()
         val loud = Audio(0.5f, 0f, 0f, 0f, false)
-        val between = 0.45f + 0.55f * 0.4f * sqrt(0.5f) // level 0.5, bent by trim 2
+        val between = 0.65f + 0.35f * 0.4f * sqrt(0.5f) // level 0.5, bent by trim 2
         assertArrayEquals(scale(pal[0], between), syncFrame(m, s, loud, pal, 50, 2f), 0.1f)
         assertArrayEquals(pal[1], syncFrame(m, s, loud.copy(beat = true), pal, 50, 2f), 0.01f)
-        val fading = 0.45f + 0.55f * (1f - 0.05f / 0.26f)
+        val fading = 0.65f + 0.35f * (1f - 0.05f / 0.26f)
         assertArrayEquals(scale(pal[1], fading), syncFrame(m, s, loud, pal, 50, 2f), 0.1f) // no beat: stays, dimmer
     }
 
@@ -79,7 +79,7 @@ class SyncModesTest {
         assertEquals(255f, hit.max(), 0.01f) // full on the beat
         var c = hit
         repeat(8) { c = syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) } // 400 ms
-        assertEquals(0.35f * 255f, c.max(), 0.01f) // never below the 35% floor
+        assertEquals(0.5f * 255f, c.max(), 0.01f) // never below the 50% floor
     }
 
     @Test fun flashSpeedLengthensDecay() {
@@ -89,7 +89,7 @@ class SyncModesTest {
             syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, true), pal, 50, 1f)
             return (1..3).map { syncFrame(m, s, Audio(0.5f, 0f, 0f, 0f, false), pal, 50, 1f) }.last().max()
         }
-        assertEquals(0.35f * 255f, after(0), 0.01f) // 150 ms is past the 120 ms decay: back to the floor
+        assertEquals(0.5f * 255f, after(0), 0.01f) // 150 ms is past the 120 ms decay: back to the floor
         assertTrue(after(100) > 150f) // 400 ms decay still lit
     }
 
@@ -229,11 +229,11 @@ class SyncModesTest {
         assertEquals(255f, syncFrame(m, s, soft.copy(beat = true), pal, 50, 1f).max(), 0.01f)
         var c = FloatArray(3)
         repeat(8) { c = syncFrame(m, s, soft, pal, 50, 1f) }
-        assertEquals(0.45f * 255f, c.max(), 0.5f)
+        assertEquals(0.65f * 255f, c.max(), 0.5f)
     }
 
     @Test fun builtInOrder() = assertEquals(
-        listOf("Auto", "Patterns", "Pulse", "Kick & snare", "Sparkle", "Tempo wash", "Ember", "Spectrum", "Beat flash", "Smooth flow"),
+        listOf("Auto", "Patterns", "Pulse", "Kick & snare", "Sparkle", "Tempo wash", "Ember", "Spectrum", "Beat flash", "Smooth flow", "Slow beat"),
         pickableModes(emptyList()).map { it.name },
     )
 
@@ -241,7 +241,9 @@ class SyncModesTest {
         for (m in PRESETS) {
             var c = FloatArray(3)
             repeat(40) { c = syncFrame(m, SyncState(), soft.copy(bass = 1f), pal, 50, 1f) }
-            val floor = when (m.name) { "Beat flash" -> 0.35f; "Ember", "Tempo wash", "Smooth flow" -> 0.55f; else -> 0.45f }
+            val floor = when (m.name) {
+                "Beat flash" -> 0.5f; "Pulse", "Kick & snare" -> 0.65f; "Ember", "Tempo wash", "Smooth flow", "Slow beat" -> 0.55f; else -> 0.45f
+            }
             assertEquals(m.name, floor * 255f, c.max(), 0.5f)
         }
     }
@@ -251,7 +253,7 @@ class SyncModesTest {
         fun f(a: Audio) = syncFrame(m, s, a, pal, 50, 1f)
         val loud = soft.copy(swing = 1f)
         assertArrayEquals(pal[1], f(loud.copy(snare = true)), 0.01f) // full on a hit
-        assertArrayEquals(scale(pal[1], 0.45f + 0.55f * (1f - 0.05f / 0.26f)), f(loud), 0.1f) // held, dimmer
+        assertArrayEquals(scale(pal[1], 0.65f + 0.35f * (1f - 0.05f / 0.26f)), f(loud), 0.1f) // held, dimmer
         assertArrayEquals(pal[0], f(loud.copy(kick = true, snare = true)), 0.01f)
         repeat(7) { assertArrayEquals(pal[0], f(loud.copy(kick = true)), 0.01f) } // kicks 2..8
         assertArrayEquals(pal[2], f(loud.copy(kick = true)), 0.01f) // 9th: second pair
@@ -280,6 +282,17 @@ class SyncModesTest {
         assertArrayEquals(cyc(pal, 2 * 90f / 240f), after(0f, 2), 1f) // unknown BPM: 90
     }
 
+    @Test fun slowBeatChangesColourEveryFourBeats() {
+        val s = SyncState()
+        fun f(beat: Boolean) = syncFrame(preset("Slow beat"), s, soft.copy(beat = beat), pal, 50, 1f)
+        repeat(3) { f(true); repeat(9) { f(false) } }
+        assertArrayEquals(scale(pal[0], 0.55f), f(false), 0.5f) // three beats: the same colour
+        f(true)
+        var c = FloatArray(3)
+        repeat(12) { c = f(false) }
+        assertArrayEquals(scale(pal[1], 0.55f), c, 0.5f)
+    }
+
     @Test fun emberStaysWarmAndRisesWithVolume() {
         fun run(level: Float): FloatArray {
             val s = SyncState(); var c = FloatArray(3)
@@ -297,7 +310,7 @@ class SyncModesTest {
         val loud = soft.copy(swing = 1f)
         val e = SyncEngine()
         e.frame(a, loud, pal, 0, 50, 1f, false)
-        val env = 0.45f + 0.55f * 0.4f // loud, between beats
+        val env = 0.65f + 0.35f * 0.4f // loud, between beats
         val mid = e.frame(b, loud, pal, 1, 550, 1f, false) // half of 1.1 s
         assertArrayEquals(scale(mix(pal[0], pal[1], 0.5f), env), mid, 1f)
         assertArrayEquals(scale(pal[1], env), e.frame(b, loud, pal, 1, 600, 1f, false), 0.01f)

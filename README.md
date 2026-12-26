@@ -47,6 +47,7 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Spectrum | Colour follows bass, mid and treble |
 | Beat flash | Bright hit, quick fade |
 | Smooth flow | Drifts with the volume |
+| Slow beat | New colour every 4 beats, gently |
 
 Auto compares the last few seconds of the song with the last twenty to tell a calm part from a groove, a build-up or a peak; steady kicks also count as a peak. It changes style on a beat when the part changes, and otherwise every 8 to 15 seconds. A drop changes it straight away.
 

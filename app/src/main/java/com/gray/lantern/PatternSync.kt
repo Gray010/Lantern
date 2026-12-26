@@ -31,7 +31,7 @@ class PatternSync {
         flash = if (a.beat) 1f else max(0f, flash - dtMs / 300f)
         sinceBeat = if (a.beat) 0L else sinceBeat + dtMs
         val share = 0.25f + 0.45f * ((sinceBeat - 1000) / 1000f).coerceIn(0f, 1f) // rests brighter once beats stop for 1-2 s
-        val env = (0.3f + 0.7f * max(flash, share * (a.level * trim).coerceIn(0f, 1f))) * gain
+        val env = (0.6f + 0.4f * max(flash, share * (a.level * trim).coerceIn(0f, 1f))) * gain
         if (want == null || now < holdUntil) return Step(null, null, null, env) // hold first: not even another pattern
         val top = max(1, user)
         val bright = (top * env).roundToInt().coerceIn(1, top)

@@ -110,9 +110,9 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
         s.speed?.let { ble.send("sp", Cmd.speed(it)) }
     }
 
-    // Put the pattern speed and brightness back to the user's settings.
+    // Put the pattern speed and brightness back to the user's settings. The new colour goes first: it ends the pattern, so nothing blinks.
     private fun leavePatterns() {
-        last = -1; patterned = false
+        patterned = false
         ble.send("sp", Cmd.speed(store.fspeed))
         ble.send("b", Cmd.bright(store.bright))
     }
@@ -347,7 +347,6 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     if (auto) dj.climb(now)?.let { input = input.copy(swing = 0.8f * it + 0.2f * a.swing) }
                     if (sm.name != style) { style = sm.name; posted = -1 }
                     val left = wasPat && !onPat
-                    if (left) post { leavePatterns() }
                     if (onPat != wasPat) { ps.reset(); posted = -1 }
                     wasPat = onPat
                     if (reconnected) { reconnected = false; ps.reset() }
@@ -369,10 +368,12 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val ls = lt.frame(now, a, k, (a.level * trim).coerceIn(0f, 1f), if (onPat) ps.quiet else engine.quiet, an.gain.peak)
                     val cmds = step != null && (step.pattern != null || step.bright != null || step.speed != null) // never dropped
                     // hop to main only on change
-                    if (cmds || k != posted || ls != null || nm != autoName || sec != autoSection) {
+                    if (cmds || left || k != posted || ls != null || nm != autoName || sec != autoSection) {
                         posted = k
                         post {
+                            if (left) last = -1
                             if (step != null) sendStep(step, k) else if (c != null) push(c)
+                            if (left) leavePatterns()
                             autoName = nm; autoSection = sec; if (ls != null) live = ls
                         }
                     }

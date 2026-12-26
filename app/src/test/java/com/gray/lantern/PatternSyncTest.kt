@@ -34,7 +34,7 @@ class PatternSyncTest {
         assertEquals(80, p.at(1600, a = soft.copy(beat = true)).bright)
         var low = 80
         for (t in 1650L..2200L step 50) p.at(t).bright?.let { low = it }
-        assertEquals(24, low)
+        assertEquals(48, low)
     }
     private fun restAfter(ms: Long): Int { // loud music, one beat at 500 ms, last brightness sent after [ms]
         val p = PatternSync(); val loud = soft.copy(level = 0.9f); var b = 0
@@ -42,8 +42,8 @@ class PatternSyncTest {
         for (t in 550L..500 + ms step 50) p.at(t, a = loud).bright?.let { b = it }
         return b
     }
-    @Test fun loudSongsStillDip() = assertEquals(37, restAfter(400))
-    @Test fun noBeatsRestsBrighter() = assertEquals(59, restAfter(3000))
+    @Test fun loudSongsStillDip() = assertEquals(55, restAfter(400))
+    @Test fun noBeatsRestsBrighter() = assertEquals(68, restAfter(3000))
     @Test fun brightnessStaysBetween1AndYourSetting() {
         for (user in listOf(1, 50, 100)) {
             val p = PatternSync()

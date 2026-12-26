@@ -45,7 +45,7 @@ import kotlinx.coroutines.delay
 private val BLURBS = mapOf(
     "Auto" to "Picks for you", "Patterns" to "Multi-colour, moves with the song", "Pulse" to "New colour each beat", "Kick & snare" to "A colour for each drum",
     "Sparkle" to "White glints on hi-hats", "Tempo wash" to "Glides with the BPM", "Ember" to "Slow warm glow",
-    "Spectrum" to "Bass, mid and treble", "Beat flash" to "Bright hit, quick fade", "Smooth flow" to "Drifts with the volume",
+    "Spectrum" to "Bass, mid and treble", "Beat flash" to "Bright hit, quick fade", "Smooth flow" to "Drifts with the volume", "Slow beat" to "New colour every 4 beats",
 )
 
 private fun blurb(m: SyncMode) = BLURBS[m.name] ?: "Your own style"
