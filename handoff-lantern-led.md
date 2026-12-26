@@ -183,7 +183,7 @@ You are continuing work from a previous chat. That chat is gone; this file is th
 ## 11. Next steps
 1. **Next action:** Gray installs `build-61` and runs 4.3's strip checks 0-7 from `docs/superpowers/plans/2026-12-23-beat-sync.md` (0 = set Light delay on the Bluetooth speaker, first), then 4.4's checks in `docs/superpowers/plans/2026-12-24-patterns-in-auto.md`.
 2. If the strip disagrees, tune the values the plans name; real songs and the phone-to-strip delay are untested.
-3. Pattern to beat (in design, nothing approved to build): Gray's idea 2026-12-26: keep the movement and change its colour on the beat, e.g. Red running to Blue running. Open: whether the movement restarts or carries on when the colour changes.
+3. Pattern to beat (in design, nothing approved to build): Gray's idea 2026-12-26: keep the movement and change its colour on the beat, e.g. Red running to Blue running. "Movement carries on" when Red running becomes Blue running halfway (Gray, strip, 2026-12-26), so the colour can change in place. Design proposed as 4.5, waits for Gray's go.
 4. Merge 4.1-4.4 to main when Gray asks.
 5. Still unchecked from v4.0: the layout of every screen on the Samsung; evening modes with the screen off (no freezing), pairing dialog and saved strip, connect on open, idle disconnect and QS tile toggle, screen sync delay. Collect bugs one at a time before any fix build.
 6. Decide on the possible clutter flagged 2026-12-20 (not removed): Lab tools (effect explorer, raw hex, pixel probe, controller mic, send-rate test, controller info), Breathing vs Breathing guide, colour presets vs scenes, developer stats on Music screen.
