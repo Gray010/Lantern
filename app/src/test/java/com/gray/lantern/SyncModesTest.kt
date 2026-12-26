@@ -167,6 +167,60 @@ class SyncModesTest {
         assertTrue("$n", n in 6..8) // calculated: 7, all on the kick
     }
 
+    // Made-up drums on 20 ms blocks: a 300 Hz bed so it is never silent, kicks at 86 Hz and snares at 1 kHz, three blocks each.
+    // Returns the time of every beat and whether it was filled in.
+    private fun played(bpm: Float, ms: Long, kick: (Long) -> Boolean, snare: (Long) -> Boolean = { false }): List<Pair<Long, Boolean>> {
+        val tracker = object : BeatTracker {
+            override fun feed(x: FloatArray) = false
+            override fun bpm() = bpm
+            override fun confidence() = 0f
+        }
+        val rate = 44100; val an = Analyzer(rate, tracker); val buf = ShortArray(1024)
+        fun burst(t: Long, at: (Long) -> Boolean) = at(t) || (t >= 20 && at(t - 20)) || (t >= 40 && at(t - 40))
+        val out = ArrayList<Pair<Long, Boolean>>()
+        for (blk in 0 until (ms / 20).toInt()) {
+            val now = blk * 20L
+            val k = burst(now, kick); val s = burst(now, snare)
+            for (i in buf.indices) {
+                val x = (blk * 1024 + i).toDouble() / rate
+                val v = 0.03 * sin(2 * PI * 300 * x) + (if (k) 0.5 * sin(2 * PI * 86.13 * x) else 0.0) + (if (s) 0.5 * sin(2 * PI * 1000 * x) else 0.0)
+                buf[i] = (v * 32767).toInt().toShort()
+            }
+            val a = an.feed(buf, buf.size, now)
+            if (a.beat) out.add(now to a.guess)
+        }
+        return out
+    }
+
+    @Test fun snaresCountAsBeats() {
+        val beats = played(150f, 8000, { it % 800 == 0L }, { it % 800 == 400L })
+        assertTrue("$beats", beats.size in 19..21) // 2.5 a second, not 1.25
+        assertTrue("$beats", beats.none { it.second })
+    }
+
+    @Test fun aSnareOffTheGridIsNoBeat() {
+        val beats = played(150f, 8000, { it % 800 == 0L }, { it % 1600 == 600L })
+        assertTrue("$beats", beats.none { it.first % 800 in 560L..700L })
+    }
+
+    @Test fun aMissingKickIsFilledIn() {
+        val beats = played(150f, 8000, { it % 400 == 0L && it != 4000L })
+        val filled = beats.filter { it.second }
+        assertEquals("$beats", 1, filled.size)
+        assertTrue("$beats", filled[0].first in 3940L..4060L)
+        assertTrue("$beats", beats.any { it.first == 4400L && !it.second })
+    }
+
+    @Test fun atMostFourBeatsAreFilledInAfterTheKicksStop() {
+        val beats = played(200f, 4700, { it % 300 == 0L && it < 3000 }) // ends while the kicks still own the flag
+        assertEquals("$beats", 4, beats.count { it.second })
+    }
+
+    @Test fun noTempoNoFilledInBeats() {
+        val beats = played(0f, 16_000, { it % 1600 == 0L }) // too slow for bpmOf()
+        assertTrue("$beats", beats.isNotEmpty() && beats.none { it.second })
+    }
+
     // 12 s of synthetic dance music, sampled exactly as the numbers in the plan were. Returns beat times and kick times in ms.
     private fun dance(bpm: Int, kick: Double = 1.0): Pair<List<Long>, List<Long>> {
         val rate = 44100; val an = Analyzer(rate); val buf = ShortArray(1024); val b = 60.0 / bpm

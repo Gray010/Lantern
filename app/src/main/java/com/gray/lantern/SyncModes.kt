@@ -4,6 +4,7 @@ import be.tarsos.dsp.AudioEvent
 import be.tarsos.dsp.io.TarsosDSPAudioFormat
 import be.tarsos.dsp.onsets.ComplexOnsetDetector
 import kotlin.math.PI
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.floor
@@ -60,6 +61,7 @@ data class Audio(
     val kick: Boolean = false, val snare: Boolean = false, val hat: Boolean = false, val bpm: Float = 0f, // band onsets; bpm 0 = unknown
     val swing: Float = level, // loudness against the song's own recent range (see Swing), 0..1
     val chroma: FloatArray? = null, // 12 pitch classes, only on a beat (see BarClock)
+    val guess: Boolean = false, // this beat was filled in, not heard ([beat] is also true)
 )
 
 // An onset in one band: well above its recent average, at most 4 a second.
@@ -136,7 +138,9 @@ private const val LONG = 4096 // samples kept for the pitch classes
 private val NOTES = IntArray(24) { (261.63 * 2.0.pow(it / 12.0)).roundToInt() } // C4..B5
 
 class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
-    private var lastBeat = 0L
+    private var lastBeat = 0L // or where a filled-in beat was expected
+    private val heard = ArrayDeque<Long>() // times of the last 12 beats that were heard
+    private var guesses = 0 // filled-in beats in a row
     private var lastTracked = -10_000L
     private var seen = 0L
     private var onset = false
@@ -183,13 +187,35 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
             if (r > 0.01f) gain.peak * 0.5f else Float.MAX_VALUE, now,
         )
         if (kick) lastKick = now
-        // While kicks are present they own the flag, so a hat just before one cannot hide it.
-        val beat = (if (now - lastKick < 2000) kick else hit) && now - lastBeat > 250 && r > 0.01f
-        if (beat) lastBeat = now
         val floor = if (r > 0.01f) gain.peak * 0.15f else Float.MAX_VALUE
         val body = midR.hit(mid, floor, now); val hat = high.hit(treble, floor, now)
-        return Audio(r, bass, mid, treble, beat, level, kick, body, hat, swing = swing.norm(r, now), chroma = if (beat) chroma() else null)
+        val bpm = bpm().takeIf { it > 0f } ?: bpmOf(heard.toList()).toFloat()
+        val p = if (bpm > 0f) (60_000f / bpm).toLong() else 0L // beat period, 0 = unknown
+        val since = now - lastBeat
+        // after a filled-in beat, a late kick is that beat: it only corrects the timing
+        val late = kick && guesses > 0 && since < p / 4
+        // While kicks are present they own the flag, so a hat just before one cannot hide it; a snare on the grid counts too.
+        var beat = !late && r > 0.01f &&
+            if (now - lastKick < 2000) kick || (body && since > 250 && onGrid(since, p)) else hit && since > 250
+        var guess = false
+        if (beat || late) {
+            lastBeat = now; guesses = 0
+            heard.addLast(now); if (heard.size > 12) heard.removeFirst()
+        } else if (r > 0.01f && guesses < 4 && p in 300L..1000L && since >= p + p / 10 && since < 2 * p && regular(p)) {
+            // a beat buried in the mix: fill it in. Past 2 periods the grid is lost (e.g. after a pause).
+            beat = true; guess = true; guesses++; lastBeat += p
+        }
+        return Audio(r, bass, mid, treble, beat, level, kick, body, hat, swing = swing.norm(r, now), chroma = if (beat) chroma() else null, guess = guess)
     }
+
+    // Within 20% of one period after the last beat, or of half a period when that is slow enough to hold a beat.
+    private fun onGrid(since: Long, p: Long) = p > 0 && (abs(since - p) <= p / 5 || (p >= 600 && abs(since - p / 2) <= p / 10))
+
+    // At least 6 of the last 8 heard gaps are close to a whole number of periods.
+    private fun regular(p: Long) = heard.zipWithNext { a, b -> b - a }.takeLast(8).count { g ->
+        val k = (g + p / 2) / p
+        k >= 1 && abs(g - k * p) <= p * 3 / 25 // 12%
+    } >= 6
 
     // How much of each of the 12 notes is in the last LONG samples, adding to 1.
     private fun chroma(): FloatArray {

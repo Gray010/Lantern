@@ -332,7 +332,7 @@ class Runner(private val app: Application, private val ble: Ble, private val sto
                     val now = SystemClock.elapsedRealtime()
                     val a = an.feed(buf, n, now)
                     beat = beat || a.beat
-                    if (a.beat) lt.beat(now)
+                    if (a.beat && !a.guess) lt.beat(now) // the tempo comes from heard beats only
                     kick = kick || a.kick; snare = snare || a.snare; hat = hat || a.hat
                     val drop = dd.feed(now, a.level, a.bass)
                     val sm = syncMode
