@@ -41,7 +41,7 @@ fun newer(json: String, current: Long): Release? {
     val number = if (tag.startsWith("build-")) tag.removePrefix("build-").toLongOrNull() else null
     if (number == null || number <= current) return null
     val assets = o.optJSONArray("assets") ?: return null
-    val apk = (0 until assets.length()).mapNotNull(assets::optJSONObject).firstOrNull { it.optString("name") == "lantern.apk" } ?: return null
+    val apk = (0 until assets.length()).mapNotNull { assets.optJSONObject(it) }.firstOrNull { it.optString("name") == "lantern.apk" } ?: return null
     val digest = apk.optString("digest")
     val url = apk.optString("browser_download_url")
     if (!digest.startsWith("sha256:") || !url.startsWith(DOWNLOADS)) return null
