@@ -63,10 +63,10 @@ fun unclash(custom: List<SyncMode>, sel: String): Pair<List<SyncMode>, String> {
     return custom.map { it.copy(name = free(it.name)) } to (if (custom.any { it.name == sel }) free(sel) else sel)
 }
 
-// Styles that jump from colour to colour on the beat; glide and volume styles keep the user's order.
 // Follows the chords: each keeps its own colour, and speed is the melody amount.
 val SyncMode.harmony get() = builtin && name == "Harmony"
 
+// Styles that jump from colour to colour on the beat; glide and volume styles keep the user's order.
 val SyncMode.jumps get() = reacts == Reacts.BEAT && motion != Motion.DRIFT
 
 // How different two colours look: hue (as far as both are saturated) plus saturation. Brightness is the envelope's job.
