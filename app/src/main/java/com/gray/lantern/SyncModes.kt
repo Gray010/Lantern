@@ -36,6 +36,7 @@ val PRESETS = listOf(
     SyncMode("Beat flash", From.PALETTE, Reacts.BEAT, Motion.FLASH, 10, true, parts = setOf(Section.PEAK)),
     SyncMode("Smooth flow", From.PALETTE, Reacts.VOLUME, Motion.DRIFT, 30, true),
     SyncMode("Slow beat", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true, every = 4, parts = setOf(Section.CALM)),
+    SyncMode("Harmony", From.PALETTE, Reacts.BEAT, Motion.STEP, 50, true, parts = setOf(Section.CALM, Section.GROOVE)), // speed = melody amount
 )
 
 // The built-ins with the user's Tune settings.
@@ -63,6 +64,9 @@ fun unclash(custom: List<SyncMode>, sel: String): Pair<List<SyncMode>, String> {
 }
 
 // Styles that jump from colour to colour on the beat; glide and volume styles keep the user's order.
+// Follows the chords: each keeps its own colour, and speed is the melody amount.
+val SyncMode.harmony get() = builtin && name == "Harmony"
+
 val SyncMode.jumps get() = reacts == Reacts.BEAT && motion != Motion.DRIFT
 
 // How different two colours look: hue (as far as both are saturated) plus saturation. Brightness is the envelope's job.
@@ -108,6 +112,7 @@ data class Audio(
     val swing: Float = level, // loudness against the song's own recent range (see Swing), 0..1
     val chroma: FloatArray? = null, // 12 pitch classes, only on a beat (see BarClock)
     val guess: Boolean = false, // this beat was filled in, not heard ([beat] is also true)
+    val chord: Int = -1, val tone: Float? = null, // see Harmony
 )
 
 // An onset in one band: well above its recent average, at most 4 a second.
@@ -200,6 +205,7 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
     private val onsets = ComplexOnsetDetector(FRAME, 0.3).also { d -> d.setHandler { _, _ -> onset = true } }
     val gain = AutoGain()
     private val swing = Swing()
+    private val harmony = Harmony(rate)
 
     // BPM from aubio, 0 until it has locked on (or when it is not available).
     fun bpm() = tempo?.bpm() ?: 0f
@@ -213,6 +219,7 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
         b.copyInto(long, LONG - keep, n - keep, n)
         fun band(k: Float, vararg f: Int) = k * f.sumOf { goertzel(b, n, it).toDouble() }.toFloat()
         val bass = band(1f, 60, 120, 200)
+        harmony.feed(b, n, r)
         // Both detectors want whole blocks and must see every one, so a short read is skipped.
         var hit = false
         if (n == FRAME) {
@@ -253,7 +260,7 @@ class Analyzer(private val rate: Int, private val tempo: BeatTracker? = null) {
             // a beat buried in the mix: fill it in. Past 2 periods the grid is lost (e.g. after a pause).
             beat = true; guess = true; guesses++; soft = true; lastBeat += p
         }
-        return Audio(r, bass, mid, treble, beat, level, kick, body, hat, swing = swing.norm(r, now), chroma = if (beat) chroma() else null, guess = guess)
+        return Audio(r, bass, mid, treble, beat, level, kick, body, hat, swing = swing.norm(r, now), chroma = if (beat) chroma() else null, guess = guess, chord = harmony.chord, tone = harmony.tone)
     }
 
     // Within 20% of one period after the last beat, or of half a period when that is slow enough to hold a beat.
@@ -298,6 +305,11 @@ class SyncState {
     var glint = 0f // Sparkle: seconds of white left
     var sinceGlint = 1f
     var ember = 0f
+    var chord = -1 // Harmony: the chord shown,
+    var waited = 0f // how long a new one has waited for a beat,
+    var colour: FloatArray? = null // and its eased colour
+    var tone = 0.5f
+    var lead = 0f // how much the melody shades, 0..1
 }
 
 const val QUIET = 0.004f // rms below this counts as silence
@@ -311,6 +323,15 @@ private val DEEP_ORANGE = rgbF(255, 60, 0)
 private val AMBER = rgbF(255, 150, 30)
 private val GLINT = rgbF(255, 255, 255)
 
+// Melody shade, d -1..1: the hue turns up to 30 degrees, high notes go paler and low ones deeper.
+private fun shade(c: FloatArray, d: Float): FloatArray {
+    if (d == 0f) return c
+    val hsv = rgbToHsv(packRgb(c))
+    val o = hsvToRgb((hsv[0] + 30 * d + 360) % 360, hsv[1], hsv[2])
+    val turned = rgbF(o shr 16 and 255, o shr 8 and 255, o and 255)
+    return if (d > 0) mix(turned, GLINT, 0.6f * d) else scale(turned, 1 + 0.3f * d)
+}
+
 // Colour (0..255) for one frame; brightness is the strip's own setting. dtMs since the previous frame; trim bends the loudness curve.
 fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: Long, trim: Float): FloatArray {
     val dt = dtMs / 1000f
@@ -320,7 +341,7 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
     s.lvl = if (raw >= s.lvl) raw else s.lvl + (raw - s.lvl) * min(1f, dt / 0.15f)
     s.slow += (raw - s.slow) * min(1f, dt / 0.4f)
     val lvl = s.lvl
-    s.flash = max(0f, s.flash - dt / (0.12f + m.speed * 0.0028f)) // linear to fully dark: 120 ms at speed 0, 400 ms at 100
+    s.flash = max(0f, s.flash - dt / (0.12f + (if (m.harmony) 50 else m.speed) * 0.0028f)) // linear to fully dark: 120 ms at speed 0, 400 ms at 100
     fun low(floor: Float) = max(0.1f, 1 - (1 - floor) * m.dip / 50f) // the style's own brightness dip
     fun onBeat() = low(BEAT_LOW).let { it + (1 - it) * max(s.flash, BEAT_LVL * lvl) } * s.gain
     val loud = low(LOW).let { it + (1 - it) * lvl } * s.gain
@@ -347,6 +368,20 @@ fun syncFrame(m: SyncMode, s: SyncState, a: Audio, pal: List<FloatArray>, dtMs: 
             if (a.beat) s.target += 1f / m.every // glides on to the next colour every [every] beats
             s.phase = min(floor(s.target), s.phase + dt / 0.5f) // eased over 0.5 s
             return scale(cyc(pal, s.phase), gentle)
+        }
+        "Harmony" -> {
+            if (a.beat) s.flash = 1f
+            // a new chord shows on the next beat, or after 0.6 s without one
+            s.waited = if (a.chord == s.chord) 0f else s.waited + dt
+            if (s.colour == null || a.beat || s.waited >= 0.6f) s.chord = a.chord
+            val k = max(0, s.chord)
+            val own = pal[k % pal.size]
+            val want = if (k / pal.size % 2 == 1) mix(own, GLINT, 0.45f) else own // paler every second time round
+            val colour = s.colour?.let { mix(it, want, min(1f, dt / 0.15f)) } ?: want
+            s.colour = colour
+            a.tone?.let { s.tone += (it - s.tone) * min(1f, dt / 0.15f) }
+            s.lead += ((if (a.tone != null) 1f else 0f) - s.lead) * min(1f, dt / 0.5f)
+            return scale(shade(colour, (s.tone - 0.5f) * 2 * s.lead * m.speed / 100), onBeat())
         }
         "Ember" -> {
             s.ember += (lvl - s.ember) * min(1f, dt * 1.5f)
@@ -399,7 +434,10 @@ class SyncEngine {
             fade = 0f
         }
         mode = m; off = offset
-        fun rot(of: SyncMode, k: Int) = (if (of.jumps) beatPal else pal).let { p -> List(p.size) { p[(it + k) % p.size] } }
+        fun rot(of: SyncMode, k: Int) = (if (of.jumps) beatPal else pal).let { p ->
+            val from = if (of.harmony) 0 else k // a chord keeps its colour when Auto comes back to it
+            List(p.size) { p[(it + from) % p.size] }
+        }
         val c = syncFrame(m, state, a, rot(m, offset), dtMs, trim)
         val o = old ?: return c
         fade += dtMs / 1000f / CROSSFADE_S

@@ -4,6 +4,7 @@ import kotlin.math.exp
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 // Pure state for the Music screen's live panel (no Android imports so LiveTest can run on the JVM).
 data class LiveState(
@@ -73,5 +74,6 @@ fun fakeAudio(ms: Long, prev: Long): Audio {
     return Audio(
         0.2f + 0.3f * k, 0.1f + 0.8f * k, 0.4f, 0.2f + 0.2f * (1 - k), every(500, 0), 0.35f + 0.65f * k,
         kick = every(1000, 0), snare = every(1000, 500), hat = every(750, 250), bpm = 120f,
+        chord = (ms / 2000 % 4).toInt(), tone = 0.5f + 0.5f * sin(ms / 700f),
     )
 }

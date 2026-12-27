@@ -324,7 +324,7 @@ class SyncModesTest {
         val mine = decodeMode(preset("Pulse").copy(dip = 0, parts = setOf(Section.CALM)).encode())
         val tuned = tunedPresets(listOf(mine))
         assertEquals(preset("Pulse").copy(dip = 0, parts = setOf(Section.CALM)), tuned.first { it.name == "Pulse" })
-        assertEquals(listOf("Pulse", "Tempo wash", "Slow beat"), suitedOf(tuned).getValue(Section.CALM))
+        assertEquals(listOf("Pulse", "Tempo wash", "Slow beat", "Harmony"), suitedOf(tuned).getValue(Section.CALM))
     }
 
     @Test fun everySecondBeatStepsTheColour() {
@@ -340,7 +340,7 @@ class SyncModesTest {
     }
 
     @Test fun builtInOrder() = assertEquals(
-        listOf("Auto", "Patterns", "Pulse", "Kick & snare", "Sparkle", "Tempo wash", "Ember", "Spectrum", "Beat flash", "Smooth flow", "Slow beat"),
+        listOf("Auto", "Patterns", "Pulse", "Kick & snare", "Sparkle", "Tempo wash", "Ember", "Spectrum", "Beat flash", "Smooth flow", "Slow beat", "Harmony"),
         pickableModes(emptyList()).map { it.name },
     )
 
@@ -349,7 +349,7 @@ class SyncModesTest {
             var c = FloatArray(3)
             repeat(40) { c = syncFrame(m, SyncState(), soft.copy(bass = 1f), pal, 50, 1f) }
             val floor = when (m.name) {
-                "Beat flash" -> 0.5f; "Pulse", "Kick & snare" -> 0.65f; "Ember", "Tempo wash", "Smooth flow", "Slow beat" -> 0.55f; else -> 0.45f
+                "Beat flash" -> 0.5f; "Pulse", "Kick & snare", "Harmony" -> 0.65f; "Ember", "Tempo wash", "Smooth flow", "Slow beat" -> 0.55f; else -> 0.45f
             }
             assertEquals(m.name, floor * 255f, c.max(), 0.5f)
         }
@@ -409,6 +409,47 @@ class SyncModesTest {
         val low = run(0.1f); val high = run(1f)
         assertTrue(high[0] > low[0] && high[1] > low[1])
         assertTrue(high[2] < high[1] && high[1] < high[0])
+    }
+
+    private fun heard(chord: Int, tone: Float? = null, beat: Boolean = false) = soft.copy(beat = beat, chord = chord, tone = tone)
+
+    // [frames] of 50 ms, then the colour with the beat envelope taken off (full on a last beat).
+    private fun harmony(s: SyncState, a: Audio, frames: Int = 40, amount: Int = 50): FloatArray {
+        val m = preset("Harmony").copy(speed = amount, dip = 0)
+        return (1..frames).map { syncFrame(m, s, a, pal, 50, 1f) }.last()
+    }
+
+    @Test fun harmonyGivesEachChordItsColour() {
+        val s = SyncState()
+        assertArrayEquals(pal[0], harmony(s, heard(-1)), 0.1f)
+        assertArrayEquals(pal[1], harmony(s, heard(1, beat = true)), 0.1f)
+        assertArrayEquals(pal[2], harmony(s, heard(2, beat = true)), 0.1f)
+        assertArrayEquals(pal[1], harmony(s, heard(1, beat = true)), 0.1f)
+        assertArrayEquals(mix(pal[0], rgbF(255, 255, 255), 0.45f), harmony(s, heard(3, beat = true)), 0.1f)
+    }
+
+    @Test fun harmonyChangesOnTheBeatOrAfterAWhile() {
+        val s = SyncState()
+        harmony(s, heard(0))
+        assertArrayEquals(pal[0], harmony(s, heard(1), 10), 0.1f) // 0.5 s: still waiting
+        assertTrue(harmony(s, heard(1), 4)[1] > 100f) // past 0.6 s
+        assertTrue(harmony(s, heard(2, beat = true), 1)[2] > 50f) // a beat: at once
+    }
+
+    @Test fun harmonyShadesWithTheMelody() {
+        fun run(tone: Float, amount: Int = 100) = harmony(SyncState(), heard(0, tone), amount = amount)
+        assertArrayEquals(pal[0], run(1f, amount = 0), 0.1f) // chords only
+        val high = run(1f); val low = run(0f)
+        assertTrue(high[1] > 100f && high[2] > 100f) // paler
+        assertTrue(low[0] < 200f) // deeper
+        val s = SyncState()
+        harmony(s, heard(0, 1f), amount = 100)
+        assertArrayEquals(pal[0], harmony(s, heard(0), 200, 100), 1f) // no lead: back to the plain colour
+    }
+
+    @Test fun harmonyKeepsItsColoursWhenTheEngineRotates() {
+        val c = SyncEngine().frame(preset("Harmony"), heard(1, beat = true), pal, 2, 50, 1f, false)
+        assertArrayEquals(pal[1], c, 0.1f)
     }
 
     @Test fun modeChangeCrossfadesAndADropCuts() {
