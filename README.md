@@ -50,6 +50,7 @@ Lantern can follow the microphone, the audio playing on the phone, or the colour
 | Beat flash | Bright hit, quick fade |
 | Smooth flow | Drifts with the volume |
 | Slow beat | New colour every 4 beats, gently |
+| Harmony | Colour follows the chords, shaded by the melody, with a dip on the beat |
 
 Auto listens to the kick, the drum hits and the bass to tell a calm part from a groove, a build-up or a peak; loudness decides only when there is hardly any kick. It has no timer: it changes style when the part changes or the music itself does (new notes or a new balance of bass and treble), on beat 1 of the bar when it can tell. A drop changes it straight away. "Keep this" holds the current style. The Energy slider sets how easily it reaches a peak.
 

@@ -46,6 +46,7 @@ private val BLURBS = mapOf(
     "Auto" to "Picks for you", "Patterns" to "Multi-colour, moves with the song", "Pulse" to "New colour each beat", "Kick & snare" to "A colour for each drum",
     "Sparkle" to "White glints on hi-hats", "Tempo wash" to "Glides with the BPM", "Ember" to "Slow warm glow",
     "Spectrum" to "Bass, mid and treble", "Beat flash" to "Bright hit, quick fade", "Smooth flow" to "Drifts with the volume", "Slow beat" to "New colour every 4 beats",
+    "Harmony" to "Colour follows the chords and melody",
 )
 
 private fun blurb(m: SyncMode) = BLURBS[m.name] ?: "Your own style"
@@ -237,7 +238,7 @@ private fun StyleControls(m: SyncMode, onChange: (SyncMode) -> Unit) {
             Pill(s.label.replaceFirstChar { it.uppercase() }, on, { onChange(m.copy(parts = if (on) m.parts - s else m.parts + s)) })
         }
     }
-    if (m.reacts == Reacts.BEAT && m.name != "Kick & snare") {
+    if (m.reacts == Reacts.BEAT && m.name != "Kick & snare" && !m.harmony) {
         T("Change colour every")
         Segmented(listOf("1 beat" to 1, "2 beats" to 2, "4 beats" to 4), m.every) { onChange(m.copy(every = it)) }
     }
@@ -260,7 +261,11 @@ private fun TunePage(store: Store, runner: Runner, name: String, back: () -> Uni
     ModePreview(m, pal)
     T("Preview on a 120 BPM beat. The strip isn't touched.", 12, Dim)
     StyleControls(m, ::save)
-    if (name !in NO_FADE) Labeled("Fade speed", "${m.speed}%") { GSlider(m.speed.toFloat(), 0f..100f, "Fade speed") { save(m.copy(speed = it.toInt())) } }
+    if (name !in NO_FADE) {
+        val label = if (m.harmony) "Melody amount" else "Fade speed"
+        Labeled(label, "${m.speed}%") { GSlider(m.speed.toFloat(), 0f..100f, label) { save(m.copy(speed = it.toInt())) } }
+        if (m.harmony) T("0 = chords only", 12, Dim)
+    }
     Btn("Reset to default", {
         m = PRESETS.first { it.name == name }
         store.tuned = store.tuned.filterNot { it.name == name }
@@ -281,7 +286,7 @@ private fun EditorPage(store: Store, runner: Runner, editing: String, back: () -
     var from by rememberSaveable { mutableStateOf(base.from) }
     var reacts by rememberSaveable { mutableStateOf(base.reacts) }
     var motion by rememberSaveable { mutableStateOf(base.motion) }
-    var speed by rememberSaveable { mutableIntStateOf(base.speed) }
+    var speed by rememberSaveable { mutableIntStateOf(if (base.harmony) 50 else base.speed) } // Harmony's speed is its melody amount
     var every by rememberSaveable { mutableIntStateOf(base.every) }
     var dip by rememberSaveable { mutableIntStateOf(base.dip) }
     var parts by rememberSaveable { mutableStateOf(orig?.parts ?: emptySet()) } // a new style joins Auto only when ticked

@@ -1,5 +1,10 @@
 ## 4.5
 
+### 4.5.4
+- New style: Harmony. The chord picks the colour, the melody shades it and the beat gives the dip.
+- Auto can use Harmony in calm parts and grooves.
+- Tune > Harmony: "Melody amount" sets how strongly the melody shades the colour (0 = chords only).
+
 ### 4.5.3
 - What's new: the changelog is now in Settings > Updates and on GitHub.
 
