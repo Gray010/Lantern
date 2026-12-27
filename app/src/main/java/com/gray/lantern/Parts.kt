@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -66,7 +67,7 @@ fun PageHead(title: String, onBack: (() -> Unit)? = null, action: @Composable ()
 @Composable
 fun SectionHead(title: String, action: String? = null, onAction: () -> Unit = {}) =
     Row(Modifier.fillMaxWidth().padding(top = 8.dp).heightIn(min = 48.dp), Arrangement.SpaceBetween, Alignment.CenterVertically) {
-        T(title, 18, head = true)
+        T(title, 18, head = true, modifier = Modifier.semantics { heading() })
         if (action != null) Box(Modifier.heightIn(min = 48.dp).press(onAction), Alignment.CenterEnd) { T(action, 13) }
     }
 

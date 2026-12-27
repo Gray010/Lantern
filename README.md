@@ -15,6 +15,8 @@ You need a phone with Android 13 or newer and Bluetooth LE.
 
 New versions install over the old one and keep your settings. From 4.5, Lantern looks for them itself (once a day, or from Settings > Updates) and installs one when you tap Update now.
 
+What changed in each version is in the [changelog](app/src/main/assets/CHANGELOG.md).
+
 If red, green and blue come out wrong, open Settings > Colour order and follow the three-step check.
 
 Lantern has only been used with a MELK-OA10. Other controllers may use different commands.

@@ -16,8 +16,13 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
+      # the release notes are the newest "## " section of the changelog; none means no release
+      - run: |
+          notes=$(awk '/^## /{n++} n==1' app/src/main/assets/CHANGELOG.md)
+          echo "$notes" | grep -q '^- ' || { echo "No release notes in CHANGELOG.md"; exit 1; }
+          printf '%s\n\nFull changelog: https://github.com/Gray010/Lantern/blob/main/app/src/main/assets/CHANGELOG.md\n' "$notes" > notes.md
       - run: gradle --no-daemon testDebugUnitTest assembleRelease
       - run: cp app/build/outputs/apk/release/*.apk lantern.apk
-      - run: gh release create "build-${{ github.run_number }}" lantern.apk --target "${{ github.sha }}" --title "Lantern build ${{ github.run_number }}" --notes-file RELEASE_NOTES.md ${{ github.ref == 'refs/heads/main' && '--latest' || '--prerelease' }}
+      - run: gh release create "build-${{ github.run_number }}" lantern.apk --target "${{ github.sha }}" --title "Lantern build ${{ github.run_number }}" --notes-file notes.md ${{ github.ref == 'refs/heads/main' && '--latest' || '--prerelease' }}
         env:
           GH_TOKEN: ${{ github.token }}

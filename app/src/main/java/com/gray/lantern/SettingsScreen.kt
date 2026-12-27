@@ -16,12 +16,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 private val ORDERS = listOf("RGB", "RBG", "GRB", "GBR", "BRG", "BGR")
 private val CH = listOf('R' to "Red", 'G' to "Green", 'B' to "Blue")
@@ -54,7 +59,7 @@ private fun Updates(updater: Updater) {
         UpdateState.UpToDate -> T("You have the latest version.", 13, Dim)
         is UpdateState.Available -> {
             T("${s.release.name} is available")
-            if (s.release.notes.isNotBlank()) T(s.release.notes, 12, Dim)
+            if (s.release.notes.isNotBlank()) Notes(parseNotes(s.release.notes))
             Btn("Update now", { updater.install(s.release) }, Modifier.fillMaxWidth())
         }
         is UpdateState.Downloading -> {
@@ -65,7 +70,37 @@ private fun Updates(updater: Updater) {
     }
     Btn("Check for updates", { updater.check() }, Modifier.fillMaxWidth(), primary = false, enabled = s != UpdateState.Checking && s !is UpdateState.Downloading)
     T("Lantern uses the internet only to look for updates on GitHub. Audio never leaves your phone.", 12, Dim)
+    WhatsNew()
 }
+
+// The changelog that came with this build: the newest version open, older ones behind a button.
+@Composable
+private fun WhatsNew() {
+    val context = LocalContext.current
+    val log by produceState(emptyList<List<NoteLine>>()) {
+        value = withContext(Dispatchers.IO) { changelog(context.assets.open("CHANGELOG.md").bufferedReader().use { it.readText() }) }
+    }
+    var older by remember { mutableStateOf(false) }
+    if (log.isEmpty()) return
+    SectionHead("What's new")
+    Notes(log.first())
+    Btn(if (older) "Hide older versions" else "Show older versions", { older = !older }, Modifier.fillMaxWidth(), primary = false)
+    if (older) log.drop(1).forEach { Notes(it) }
+}
+
+@Composable
+private fun Notes(lines: List<NoteLine>) =
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(4.dp)) {
+        val title = Modifier.padding(top = 8.dp).semantics { heading() }
+        lines.forEach {
+            when (it.kind) {
+                NoteKind.MINOR -> T(it.text, 16, head = true, modifier = title)
+                NoteKind.PATCH -> T(it.text, 14, bold = true, modifier = title)
+                NoteKind.BULLET -> T("• ${it.text}", 13, Dim)
+                NoteKind.TEXT -> T(it.text, 12, Dim)
+            }
+        }
+    }
 
 private val SUBPAGES = mapOf(
     "strip" to "Strip and connection", "order" to "Colour order", "startup" to "Startup",
